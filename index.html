@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pressure advance pattern</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="vendor/gcode-viewer.js"></script>
+  <script defer src="js/generator.js"></script>
+  <script defer src="js/settings.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <h1>Pressure advance pattern</h1>
+    <p>
+      Prints a row of corners, each at a different pressure advance value.
+      You pick the sharpest corner and save its value.
+    </p>
+  </header>
+
+  <main class="layout">
+    <div class="steps">
+      <section class="step" aria-labelledby="h-setup">
+        <h2 id="h-setup"><span class="step-n">1</span>Set up the test</h2>
+        <div id="groups"></div>
+        <p class="step-actions">
+          <span id="changed-total"></span>
+          <button type="button" id="reset-all" class="quiet">Reset everything to defaults</button>
+        </p>
+      </section>
+
+      <section class="step" aria-labelledby="h-print">
+        <h2 id="h-print"><span class="step-n">2</span>Print it</h2>
+        <ul class="plain">
+          <li>Calibrate your extruder steps first. Pressure advance moves plastic around; it does not change how much is extruded.</li>
+          <li id="marlin-note" hidden>Linear advance must be enabled in your Marlin build. Not every printer ships with it on.</li>
+          <li>Read the start g-code preview in step 1. The file heats, homes and runs whatever is shown there.</li>
+          <li>Download the file and print it like any sliced file.</li>
+        </ul>
+        <p class="note">
+          Tune again after changing filament type or brand, nozzle size, hotend, extruder or bowden tube length,
+          after a large temperature change, and after turning input shaping on or off.
+        </p>
+      </section>
+
+      <section class="step" aria-labelledby="h-read">
+        <h2 id="h-read"><span class="step-n">3</span>Read the corners</h2>
+        <p>
+          Pick the pattern with the sharpest corner and the fewest gaps, bulges and divots.
+          Picture a square held over each corner. None will be perfect; take the closest.
+        </p>
+        <div class="compare">
+          <div>
+            <h3>Value too low</h3>
+            <p>Corners and line ends bulge. Gaps open between the straight parts of the walls.</p>
+          </div>
+          <div>
+            <h3>Value too high</h3>
+            <p>Corners and line ends show divots or thin plastic. Gaps open between the walls at the corner.</p>
+          </div>
+        </div>
+        <ul class="plain">
+          <li>Between two close candidates, take the higher value. Ellis reports better real prints from leaning high.</li>
+          <li>If no corner is clean, or you see gaps and bulges together, check the extruder for backlash and loose parts, and bowden fittings for play.</li>
+        </ul>
+        <figure>
+          <a href="https://ellis3dp.com/Print-Tuning-Guide/articles/pressure_linear_advance/pattern_method.html">
+            <img loading="lazy" src="https://ellis3dp.com/Print-Tuning-Guide/articles/pressure_linear_advance/images/pattern_method/pattern-annotated.jpg"
+                 alt="A printed pattern with the chosen corner marked in green">
+          </a>
+          <figcaption>
+            Example from <a href="https://ellis3dp.com/Print-Tuning-Guide/articles/pressure_linear_advance/pattern_method.html">Ellis' Print Tuning Guide</a>,
+            where the pattern near 0.04 is chosen. The image loads from that site.
+          </figcaption>
+        </figure>
+
+        <div class="refine">
+          <label for="best">Best pattern on your print</label>
+          <div class="control"><input type="number" id="best" step="0.001" min="0" inputmode="decimal"></div>
+          <button type="button" id="refine">Set up a finer sweep around it</button>
+          <p class="help" id="refine-help"></p>
+        </div>
+      </section>
+
+      <section class="step" aria-labelledby="h-save">
+        <h2 id="h-save"><span class="step-n">4</span>Save the value</h2>
+        <div id="save-how"></div>
+      </section>
+    </div>
+
+    <aside class="result" aria-label="The generated file">
+      <div class="viewer" id="viewer"></div>
+      <p class="viewer-note">Drag to turn, scroll to zoom. Line widths are approximate.</p>
+      <div id="strip" class="strip"></div>
+      <dl id="stats" class="stats"></dl>
+      <ul id="messages" class="messages" aria-live="polite"></ul>
+      <div class="file">
+        <label for="filename">File name</label>
+        <div class="control"><input type="text" id="filename" spellcheck="false" autocomplete="off"><span class="unit">.gcode</span></div>
+        <p class="help" id="filename-help"></p>
+      </div>
+      <button type="button" id="download" class="primary">Download g-code</button>
+    </aside>
+  </main>
+
+  <footer class="colophon">
+    <p>
+      The pattern and its g-code come from
+      <a href="https://ellis3dp.com/Pressure_Linear_Advance_Tool/">Ellis' Pressure Advance / Linear Advance Calibration Tool</a>
+      by Andrew Ellis, itself based on the <a href="https://marlinfw.org/tools/lin_advance/k-factor.html">Marlin K-factor tool</a> by Sineos.
+      3D preview by <a href="https://github.com/aligator/gcode-viewer">gcode-viewer</a>. Licensed GPL-3.0.
+    </p>
+  </footer>
+</body>
+</html>
