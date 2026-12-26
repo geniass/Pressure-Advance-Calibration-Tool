@@ -17,6 +17,7 @@ Open `index.html` in a browser. There is no build step and no server.
 - Print time and filament are estimated from the generated g-code, with the cost of one more layer.
 - Settings save to the browser as you type.
 - `toolIndex()` returns the tool index. Upstream returned a checkbox state, so a non-zero tool index never reached the `M900` / `M572` commands.
+- Heating commands are added after a `G28` on the last line of custom start g-code. Upstream needs a line break after it.
 - The check that the sweep is a whole number of steps works. Upstream's rounded the range to an integer first, so it passed any small range.
 
 ## Layout

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { generate } = require('../js/generator.js');
+const { generate, resolve } = require('../js/generator.js');
 const { upstreamGcode } = require('./upstream/run.js');
 
 // The header comment is deliberately different. Everything the printer
@@ -66,6 +66,16 @@ for (const [name, overrides] of Object.entries(cases)) {
 test('a non-zero tool index reaches the linear advance command', () => {
   const gcode = generate({ firmware: 'marlin1_1_9', tool_index: 1 });
   assert.match(gcode, /^M900 K0 T1 ;/m);
+});
+
+test('heating commands are added after a G28 on the last line of start g-code', () => {
+  const gcode = generate({ firmware: 'marlin1_1_9', start_gcode: 'M140 S60\nG28' });
+  assert.match(gcode, /^G28\nM190 S60 .*\nM109 S200 /m);
+});
+
+test('start g-code options apply without generating a file first', () => {
+  const start = resolve({ start_gcode: 'M83', start_gcode_no_homing: true, start_gcode_no_heating: true }).startGCode(true);
+  assert.equal(start, 'M83');
 });
 
 test('header records every setting used', () => {

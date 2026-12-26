@@ -145,6 +145,12 @@ const Settings = {
       gcode = gcode.replace(new RegExp("^" + match[0], "gm"), "");
     }
 
+    // The heating commands below are inserted after a G28 line by matching its
+    // line break, so a G28 on the last line needs one. Upstream omits this.
+    if (!gcode.endsWith("\n")) {
+      gcode += "\n";
+    }
+
     // Return early if placeholders don't need to be replaced
     if (!replace) {
       return gcode;
@@ -157,7 +163,7 @@ const Settings = {
     gcode = gcode.replace(/M190 S0.*?\n/g, "");
 
     // Add M109 / M190 if user didn't add & didn't opt out
-    if (!config.start_gcode_no_heating) {
+    if (!this.start_gcode_no_heating) {
       if (!gcode.match(/\[HOTEND_TEMP\]/g)) {
         if (!gcode.match(/G28(?! Z)/gm)) {
           // If user does not have a G28
@@ -183,7 +189,7 @@ const Settings = {
     }
 
     // Prepend G28 if user didn't add & didn't opt out
-    if (!config.start_gcode_no_homing) {
+    if (!this.start_gcode_no_homing) {
       if (!gcode.match(/G28(?! Z)/gm)) {
         gcode = `G28 ; Home all axes\n${gcode}`;
       }

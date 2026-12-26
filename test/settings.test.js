@@ -66,9 +66,35 @@ test('invalid values are reported on their fields', () => {
   assert.deepEqual(errorKeys({ pa_smooth: true, pa_end: 0.3, pa_step: 0.01 }), ['pa_end']);
 });
 
-test('a hidden field is not validated', () => {
-  assert.deepEqual(errorKeys({ acceleration_enable: false, acceleration: NaN }), []);
-  assert.deepEqual(errorKeys({ bed_shape: 'Round', bed_y: NaN }), []);
+test('an empty number is rejected even when its field is hidden', () => {
+  // The generator computes with these whether or not the form shows them.
+  assert.deepEqual(errorKeys({ anchor_option: 'no_anchor', anchor_layer_line_ratio: NaN }), ['anchor_layer_line_ratio']);
+  assert.deepEqual(errorKeys({ anchor_option: 'anchor_layer', anchor_perimeters: NaN }), ['anchor_perimeters']);
+});
+
+test('values the firmware cannot act on are rejected', () => {
+  assert.deepEqual(errorKeys({ acceleration_enable: true, acceleration: 0 }), ['acceleration']);
+  assert.deepEqual(errorKeys({ acceleration_enable: false, acceleration: 0 }), []);
+  assert.deepEqual(errorKeys({ tool_index: 1.5 }), ['tool_index']);
+  assert.deepEqual(errorKeys({ speed_retract: 0 }), ['speed_retract']);
+  assert.deepEqual(errorKeys({ fw_retract: true, speed_retract: 0 }), []);
+  assert.deepEqual(errorKeys({ fan_speed: 101 }), ['fan_speed']);
+});
+
+test('settings that pass validation never put a non-number in a move', () => {
+  const combos = [
+    {},
+    { anchor_option: 'no_anchor', use_lineno: false },
+    { anchor_option: 'anchor_layer', num_layers: 2, wall_count: 1 },
+    { bed_shape: 'Round', bed_x: 150, corner_angle: 180, print_dir: 135 },
+    { pa_start: 0.5, pa_end: 0.5, pa_step: 0.05, retract_dist: 0, zhop_height: 0 },
+    { firmware: 'marlin1_1_8', pa_end: 4, pa_step: 0.2, fan_speed: 0, ext_mult: 0 },
+  ];
+  for (const overrides of combos) {
+    assert.deepEqual(errorKeys(overrides), [], JSON.stringify(overrides));
+    const moves = generate(settings(overrides)).split('\n').map((line) => line.split(';')[0]);
+    assert.ok(!moves.some((m) => /NaN|Infinity|undefined/.test(m)), JSON.stringify(overrides));
+  }
 });
 
 test('a print wider than the bed is rejected', () => {

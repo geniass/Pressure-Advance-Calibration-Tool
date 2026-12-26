@@ -635,8 +635,10 @@ button:disabled {
   width: 100%;
 }
 
-.file input {
-  font: 0.8125rem/1.5 var(--mono);
+/* The whole name has to stay readable, so it wraps instead of scrolling. */
+.file textarea {
+  resize: none;
+  word-break: break-all;
 }
 
 .primary {

@@ -25,7 +25,9 @@
   const values = { ...S.DEFAULTS };
   for (const key of Object.keys(values)) {
     const stored = (saved.values || {})[key];
-    if (typeof stored === typeof values[key]) values[key] = stored;
+    const choices = S.FIELDS[key]?.options;
+    const offered = !choices || choices.some((o) => String(o.value) === String(stored));
+    if (typeof stored === typeof values[key] && offered) values[key] = stored;
   }
   const open = saved.open || {};
   let gcode = '';
@@ -130,35 +132,40 @@
     else control.value = Number.isNaN(value) ? '' : value;
   }
 
-  function set(changes) {
-    Object.assign(values, changes);
-    Object.keys(changes).forEach((key) => fields[key] && write(key));
+  /**
+   * Every change to the settings goes through here, typed or programmatic, so
+   * the settings that follow firmware and material stay consistent.
+   * @param {string} [typedIn] the field the user is editing; its control
+   *   already shows the value and is not rewritten.
+   */
+  function set(changes, typedIn) {
+    const before = { ...values };
+    const all = { ...changes };
+
+    if ('firmware' in all && all.firmware !== before.firmware) {
+      const scaleChanged = (before.firmware === 'marlin1_1_8') !== (all.firmware === 'marlin1_1_8');
+      if (scaleChanged) {
+        const { label, ...sweep } = S.sweepPresets(all.firmware)[0];
+        Object.assign(all, sweep, changes);
+      }
+      // Unedited g-code boxes show the firmware default, which just changed.
+      all.start_gcode ??= before.start_gcode;
+      all.end_gcode ??= before.end_gcode;
+    }
+    const preset = S.MATERIALS[all.material];
+    if (preset && all.material !== before.material) {
+      // Undo what the previous material set, so its values do not carry over
+      // into a material whose preset leaves them alone.
+      const undo = Object.keys(S.MATERIALS[before.material]?.set || {}).map((k) => [k, S.DEFAULTS[k]]);
+      Object.assign(all, Object.fromEntries(undo), preset.set, changes);
+    }
+
+    Object.assign(values, all);
+    Object.keys(all).forEach((key) => key !== typedIn && fields[key] && write(key));
     refresh();
   }
 
-  function onInput(key) {
-    const before = values[key];
-    values[key] = read(key);
-    if (key === 'firmware') {
-      const scaleChanged = (before === 'marlin1_1_8') !== (values.firmware === 'marlin1_1_8');
-      if (scaleChanged) {
-        const { label, ...sweep } = S.sweepPresets(values.firmware)[0];
-        Object.assign(values, sweep);
-        Object.keys(sweep).forEach(write);
-      }
-      write('start_gcode');
-      write('end_gcode');
-    }
-    if (key === 'material') {
-      // Undo what the previous material set, so its values do not carry over
-      // into a material whose preset leaves them alone.
-      const undo = Object.keys(S.MATERIALS[before]?.set || {}).map((k) => [k, S.DEFAULTS[k]]);
-      const preset = { ...Object.fromEntries(undo), ...S.MATERIALS[values.material]?.set };
-      Object.assign(values, preset);
-      Object.keys(preset).forEach(write);
-    }
-    refresh();
-  }
+  const onInput = (key) => set({ [key]: read(key) }, key);
 
   // ---- extras inside the form ----------------------------------------------
 
@@ -302,7 +309,8 @@
     }
   }
 
-  const safeName = (name) => name.trim().replace(/[\\/:*?"<>|#^[\]]+/g, '-');
+  /** Without path separators, wildcards, line breaks and wiki-link syntax characters. */
+  const safeName = (name) => name.trim().replace(/[\\/:*?"<>|#^[\]\r\n]+/g, '-');
 
   function renderFileName() {
     const auto = S.fileName(values);
@@ -327,14 +335,16 @@
   function renderSaveHow() {
     const best = bestValue();
     const v = Number.isFinite(best) ? fmt(best) : '<value>';
+    const smooth = values.firmware === 'klipper' && values.pa_smooth;
     const how = {
+      smooth: [['Per filament', `This sweep tested smooth time. Add to the filament's custom g-code in your slicer:\nSET_PRESSURE_ADVANCE SMOOTH_TIME=${v}`]],
       klipper: [
         ['Permanently', `In the [extruder] section of printer.cfg set\npressure_advance: ${v}\nthen run RESTART.`],
         ['Per filament', `Add to the filament's custom g-code in your slicer:\nSET_PRESSURE_ADVANCE ADVANCE=${v}`],
       ],
       marlin: [['Per filament', `Add to the filament's custom g-code in your slicer:\nM900 K${v}\nMarlin does not keep it between prints unless you set the default in Configuration_adv.h and reflash.`]],
       rrf3: [['Per filament', `Add to the filament's custom g-code or your start macro:\nM572 S${v}\nIt must be set for every print.`]],
-    }[values.firmware.startsWith('marlin') ? 'marlin' : values.firmware];
+    }[smooth ? 'smooth' : S.isMarlin(values) ? 'marlin' : values.firmware];
     byId('save-how').replaceChildren(
       ...how.flatMap(([title, text]) => [el('h3', {}, title), el('pre', { className: 'gcode' }, text)])
     );
@@ -379,6 +389,13 @@
   }
 
   function refresh() {
+    // An emptied field that is now hidden cannot be corrected by the user.
+    for (const key of Object.keys(fields)) {
+      if (Number.isNaN(values[key]) && !S.fieldVisible(key, values)) {
+        values[key] = S.DEFAULTS[key];
+        write(key);
+      }
+    }
     const { errors, warnings } = S.validate(values);
     const invalid = new Set(errors.flatMap((e) => e.keys));
     let changedTotal = 0;
@@ -414,7 +431,7 @@
     renderFileName();
     renderRefine();
     renderSaveHow();
-    byId('marlin-note').hidden = !values.firmware.startsWith('marlin');
+    byId('marlin-note').hidden = !S.isMarlin(values);
 
     byId('messages').replaceChildren(
       ...errors.map((e) => el('li', { className: 'error' }, e.message)),

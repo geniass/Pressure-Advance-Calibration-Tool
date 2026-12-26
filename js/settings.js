@@ -404,7 +404,9 @@ const PASettings = (function (gen) {
     start_gcode_no_heating: {
       label: 'Do not add heating commands',
       type: 'checkbox',
-      help: 'M190 and M109 are added when the start g-code uses no temperature variable. Turn on if you pass temperatures to a macro yourself.',
+      help:
+        'M190 is added unless the start g-code contains [BED_TEMP], and M109 unless it contains [HOTEND_TEMP]. ' +
+        'A slicer\'s own temperature variable does not count. Turn on if you pass temperatures to a macro yourself.',
     },
     end_gcode: { label: 'End g-code', type: 'textarea', help: 'Replace any slicer variable with a real value.' },
   };
@@ -423,11 +425,9 @@ const PASettings = (function (gen) {
     const warnings = [];
     const error = (keys, message) => errors.push({ keys, message });
 
+    // Hidden fields are checked too: the generator still computes with them.
     const bad = Object.keys(FIELDS).filter(
-      (key) =>
-        FIELDS[key].type === 'number' &&
-        fieldVisible(key, c) &&
-        !(Number.isFinite(c[key]) && c[key] >= 0)
+      (key) => FIELDS[key].type === 'number' && !(Number.isFinite(c[key]) && c[key] >= 0)
     );
     if (bad.length) {
       error(bad, 'Enter a number of 0 or more in each highlighted field.');
@@ -460,9 +460,19 @@ const PASettings = (function (gen) {
     }
     if (c.pattern_spacing < 1) error(['pattern_spacing'], 'Spacing must be at least 1 mm.');
     if (c.corner_angle <= 0 || c.corner_angle > 180) error(['corner_angle'], 'Corner angle must be more than 0° and at most 180°.');
-    for (const key of ['nozzle_diameter', 'filament_diameter', 'height_layer', 'height_firstlayer', 'speed_perimeter', 'speed_firstlayer', 'speed_travel', 'bed_x']) {
+    const positive = [
+      'nozzle_diameter', 'filament_diameter', 'height_layer', 'height_firstlayer', 'line_ratio',
+      'speed_perimeter', 'speed_firstlayer', 'speed_travel', 'bed_x',
+      ...(c.acceleration_enable ? ['acceleration'] : []),
+      ...(c.fw_retract ? [] : ['speed_retract', 'speed_unretract']),
+    ];
+    for (const key of positive) {
       if (c[key] === 0) error([key], `${labelOf(key, c)} must be more than 0.`);
     }
+    if (!Number.isInteger(c.tool_index)) error(['tool_index'], 'Tool index must be a whole number.');
+    if (!Number.isInteger(c.anchor_perimeters)) error(['anchor_perimeters'], 'Anchor frame perimeters must be a whole number.');
+    if (c.fan_speed > 100) error(['fan_speed'], 'Fan cannot exceed 100%.');
+    if (c.fan_speed_firstlayer > 100) error(['fan_speed_firstlayer'], 'First layer fan cannot exceed 100%.');
     if (errors.length) return { errors, warnings };
 
     const r = gen.resolve(c);
@@ -558,7 +568,7 @@ const PASettings = (function (gen) {
 
   return {
     DEFAULTS, FIRMWARES, MATERIALS, ANCHORS, GROUPS, FIELDS,
-    sweepPresets, fieldVisible, labelOf, validate, fileName, estimate,
+    isMarlin, sweepPresets, fieldVisible, labelOf, validate, fileName, estimate,
   };
 })(typeof PAGenerator !== 'undefined' ? PAGenerator : require('./generator.js'));
 
