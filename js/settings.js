@@ -163,6 +163,12 @@ const PASettings = (function (gen) {
     },
   };
 
+  /** A height as a share of the nozzle diameter, for the help under a field. */
+  const ofNozzle = (height, c) => {
+    const share = (height / c.nozzle_diameter) * 100;
+    return Number.isFinite(share) ? `Now ${Math.round(share)}% of the ${c.nozzle_diameter} mm nozzle diameter.` : '';
+  };
+
   const options = (map) =>
     Object.entries(map).map(([value, o]) => ({ value, label: o.label || value }));
 
@@ -255,9 +261,10 @@ const PASettings = (function (gen) {
       type: 'number',
       unit: 'mm',
       step: 0.01,
-      help:
+      help: (c) =>
         'The layer height you normally print at. Ellis\' guide does not recommend a value; ' +
-        'this tool defaults to 0.2 mm. Klipper\'s own PA test suggests about 75% of the nozzle diameter.',
+        'this tool defaults to 0.2 mm. Klipper\'s own PA test suggests about 75% of the nozzle diameter. ' +
+        ofNozzle(c.height_layer, c),
     },
     num_layers: {
       label: 'Layers',
@@ -335,7 +342,13 @@ const PASettings = (function (gen) {
       help: '0 for a single extruder. Any other number selects that tool with T<index>.',
     },
 
-    height_firstlayer: { label: 'First layer height', type: 'number', unit: 'mm', step: 0.01 },
+    height_firstlayer: {
+      label: 'First layer height',
+      type: 'number',
+      unit: 'mm',
+      step: 0.01,
+      help: (c) => ofNozzle(c.height_firstlayer, c),
+    },
     speed_firstlayer: {
       label: 'First layer speed',
       type: 'number',

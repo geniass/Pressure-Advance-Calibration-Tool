@@ -96,6 +96,13 @@ test('layer heights are checked against line widths, the nozzle and each other',
   assert.ok(!warned({ height_layer: 0.4 }).includes('height_layer'));
 });
 
+test('layer height help states the height as a share of the nozzle diameter', () => {
+  const help = (key, overrides) => S.FIELDS[key].help(settings(overrides));
+  assert.match(help('height_layer', {}), /Now 50% of the 0\.4 mm nozzle diameter\.$/);
+  assert.equal(help('height_firstlayer', { nozzle_diameter: 0.6, height_firstlayer: 0.3 }), 'Now 50% of the 0.6 mm nozzle diameter.');
+  assert.equal(help('height_firstlayer', { nozzle_diameter: NaN }), '');
+});
+
 test('settings that pass validation never put a non-number in a move', () => {
   const combos = [
     {},
