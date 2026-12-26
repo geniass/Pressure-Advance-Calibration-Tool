@@ -81,6 +81,21 @@ test('values the firmware cannot act on are rejected', () => {
   assert.deepEqual(errorKeys({ fan_speed: 101 }), ['fan_speed']);
 });
 
+test('layer heights are checked against line widths, the nozzle and each other', () => {
+  const warned = (overrides) => S.validate(settings(overrides)).warnings.flatMap((w) => w.keys);
+  // Defaults: 0.4 mm nozzle, 0.45 mm lines, 0.56 mm anchor lines, 0.25 mm first layer, 0.2 mm layers.
+  assert.deepEqual(errorKeys({ height_layer: 0.45 }), ['height_layer', 'line_ratio']);
+  assert.deepEqual(errorKeys({ height_firstlayer: 0.5 }), ['height_firstlayer', 'line_ratio']);
+  assert.deepEqual(errorKeys({ height_firstlayer: 0.5, anchor_option: 'anchor_layer' }), []);
+  assert.deepEqual(errorKeys({ height_firstlayer: 0.56, anchor_option: 'anchor_layer' }), ['height_firstlayer', 'anchor_layer_line_ratio']);
+
+  assert.ok(!warned({}).includes('height_firstlayer'));
+  assert.ok(warned({ height_firstlayer: 0.15 }).includes('height_firstlayer'));
+  assert.ok(!warned({ height_firstlayer: 0.2 }).includes('height_firstlayer'));
+  assert.ok(warned({ height_layer: 0.42 }).includes('height_layer'));
+  assert.ok(!warned({ height_layer: 0.4 }).includes('height_layer'));
+});
+
 test('settings that pass validation never put a non-number in a move', () => {
   const combos = [
     {},

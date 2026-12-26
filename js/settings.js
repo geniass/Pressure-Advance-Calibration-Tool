@@ -469,6 +469,31 @@ const PASettings = (function (gen) {
     for (const key of positive) {
       if (c[key] === 0) error([key], `${labelOf(key, c)} must be more than 0.`);
     }
+    // The generator's flow formula takes a line as a rectangle with round
+    // ends, which needs the line to be wider than it is tall.
+    const mm = (n) => `${+n.toFixed(3)} mm`;
+    const lineWidth = (c.nozzle_diameter * c.line_ratio) / 100;
+    const anchorWidth = (c.nozzle_diameter * c.anchor_layer_line_ratio) / 100;
+    if (c.height_layer >= lineWidth) {
+      error(['height_layer', 'line_ratio'], `Layer height (${mm(c.height_layer)}) must be less than the line width (${mm(lineWidth)}).`);
+    }
+    if (c.anchor_option !== 'anchor_layer' && c.height_firstlayer >= lineWidth) {
+      error(['height_firstlayer', 'line_ratio'], `First layer height (${mm(c.height_firstlayer)}) must be less than the line width (${mm(lineWidth)}).`);
+    }
+    if (c.anchor_option !== 'no_anchor' && c.height_firstlayer >= anchorWidth) {
+      error(['height_firstlayer', 'anchor_layer_line_ratio'], `First layer height (${mm(c.height_firstlayer)}) must be less than the anchor line width (${mm(anchorWidth)}).`);
+    }
+    if (c.height_firstlayer < c.height_layer) {
+      warnings.push({
+        keys: ['height_firstlayer'],
+        message: `The first layer (${mm(c.height_firstlayer)}) is thinner than the other layers (${mm(c.height_layer)}).`,
+      });
+    }
+    for (const key of ['height_firstlayer', 'height_layer']) {
+      if (c[key] > c.nozzle_diameter) {
+        warnings.push({ keys: [key], message: `${labelOf(key, c)} (${mm(c[key])}) is more than the nozzle diameter (${mm(c.nozzle_diameter)}).` });
+      }
+    }
     if (!Number.isInteger(c.tool_index)) error(['tool_index'], 'Tool index must be a whole number.');
     if (!Number.isInteger(c.anchor_perimeters)) error(['anchor_perimeters'], 'Anchor frame perimeters must be a whole number.');
     if (c.fan_speed > 100) error(['fan_speed'], 'Fan cannot exceed 100%.');
