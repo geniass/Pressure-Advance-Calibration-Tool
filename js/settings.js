@@ -33,6 +33,10 @@ const PASettings = (function (gen) {
   }
 
   const PRUSA = 'https://help.prusa3d.com/article/';
+  const TPU_ABOUT =
+    'Prusa gives 230 to 245 °C, cooling off and a typical speed of 20 mm/s. ' +
+    'Other makers differ: Bambu lists 100% fan and a 30 to 35 °C bed for its TPU 95A. ' +
+    'Check your spool.';
   /**
    * Each preset changes only the settings its source gives a number for.
    * Bed temperatures are the first-layer figure, because the file sets one
@@ -58,10 +62,9 @@ const PASettings = (function (gen) {
     },
     TPU: {
       set: { hotend_temp: 235, bed_temp: 60, fan_speed: 0, speed_perimeter: 20 },
-      note:
-        'Prusa gives 230 to 245 °C, cooling off and a typical speed of 20 mm/s. ' +
-        'Other makers differ: Bambu lists 100% fan and a 30 to 35 °C bed for its TPU 95A. ' +
-        'Check your spool. At this speed corners differ less between patterns.',
+      note: TPU_ABOUT + ' At this speed corners differ less between patterns.',
+      // The part of the note that is not about pressure advance, for other tools.
+      about: TPU_ABOUT,
       source: PRUSA + 'flexible-materials_2057',
     },
     PC: {
@@ -433,19 +436,72 @@ const PASettings = (function (gen) {
    * @returns {{errors: {keys: string[], message: string}[], warnings: {keys: string[], message: string}[]}}
    * Errors block the download. Warnings do not.
    */
+  const mm = (n) => `${+n.toFixed(3)} mm`;
+
+  /**
+   * Checks on the settings every tool shares. `fields` is the calling tool's
+   * schema. Returns false when a number is unusable, in which case nothing
+   * else can be checked.
+   */
+  function checkShared(c, fields, errors, warnings) {
+    const error = (keys, message) => errors.push({ keys, message });
+    const label = (key) => labelOf(key, c, fields);
+
+    // Hidden fields are checked too: the generator still computes with them.
+    const bad = Object.keys(fields).filter(
+      (key) => fields[key].type === 'number' && !(Number.isFinite(c[key]) && c[key] >= 0)
+    );
+    if (bad.length) {
+      error(bad, 'Enter a number of 0 or more in each highlighted field.');
+      return false;
+    }
+
+    const positive = [
+      'nozzle_diameter', 'filament_diameter', 'height_layer', 'height_firstlayer', 'line_ratio',
+      'speed_perimeter', 'speed_firstlayer', 'speed_travel', 'bed_x',
+      ...(c.acceleration_enable ? ['acceleration'] : []),
+      ...(c.fw_retract ? [] : ['speed_retract', 'speed_unretract']),
+    ];
+    for (const key of positive) {
+      if (c[key] === 0) error([key], `${label(key)} must be more than 0.`);
+    }
+    // The flow formula takes a line as a rectangle with round ends, which
+    // needs the line to be wider than it is tall.
+    const lineWidth = (c.nozzle_diameter * c.line_ratio) / 100;
+    if (c.height_layer >= lineWidth) {
+      error(['height_layer', 'line_ratio'], `Layer height (${mm(c.height_layer)}) must be less than the line width (${mm(lineWidth)}).`);
+    }
+    if (c.height_firstlayer < c.height_layer) {
+      warnings.push({
+        keys: ['height_firstlayer'],
+        message: `The first layer (${mm(c.height_firstlayer)}) is thinner than the other layers (${mm(c.height_layer)}).`,
+      });
+    }
+    for (const key of ['height_firstlayer', 'height_layer']) {
+      if (c[key] > c.nozzle_diameter) {
+        warnings.push({ keys: [key], message: `${label(key)} (${mm(c[key])}) is more than the nozzle diameter (${mm(c.nozzle_diameter)}).` });
+      }
+    }
+    if (!Number.isInteger(c.tool_index)) error(['tool_index'], 'Tool index must be a whole number.');
+    if (c.fan_speed > 100) error(['fan_speed'], 'Fan cannot exceed 100%.');
+    if (c.fan_speed_firstlayer > 100) error(['fan_speed_firstlayer'], 'First layer fan cannot exceed 100%.');
+    return true;
+  }
+
+  /** Whether a print of `width` × `height` mm fits the bed. Upstream keeps 5 mm of the bed free. */
+  const fitsBed = (c, width, height) =>
+    c.bed_shape === 'Round'
+      ? Math.hypot(width, height) <= Math.trunc(c.bed_x) - 5
+      : width <= Math.trunc(c.bed_x) - 5 && height <= Math.trunc(c.bed_y) - 5;
+
+  const bedName = (c) => (c.bed_shape === 'Round' ? `a ${c.bed_x} mm round bed` : `the ${c.bed_x} × ${c.bed_y} mm bed`);
+
   function validate(c) {
     const errors = [];
     const warnings = [];
     const error = (keys, message) => errors.push({ keys, message });
 
-    // Hidden fields are checked too: the generator still computes with them.
-    const bad = Object.keys(FIELDS).filter(
-      (key) => FIELDS[key].type === 'number' && !(Number.isFinite(c[key]) && c[key] >= 0)
-    );
-    if (bad.length) {
-      error(bad, 'Enter a number of 0 or more in each highlighted field.');
-      return { errors, warnings };
-    }
+    if (!checkShared(c, FIELDS, errors, warnings)) return { errors, warnings };
 
     const sweep = ['pa_start', 'pa_end', 'pa_step'];
     const steps = (c.pa_end - c.pa_start) / c.pa_step;
@@ -473,58 +529,26 @@ const PASettings = (function (gen) {
     }
     if (c.pattern_spacing < 1) error(['pattern_spacing'], 'Spacing must be at least 1 mm.');
     if (c.corner_angle <= 0 || c.corner_angle > 180) error(['corner_angle'], 'Corner angle must be more than 0° and at most 180°.');
-    const positive = [
-      'nozzle_diameter', 'filament_diameter', 'height_layer', 'height_firstlayer', 'line_ratio',
-      'speed_perimeter', 'speed_firstlayer', 'speed_travel', 'bed_x',
-      ...(c.acceleration_enable ? ['acceleration'] : []),
-      ...(c.fw_retract ? [] : ['speed_retract', 'speed_unretract']),
-    ];
-    for (const key of positive) {
-      if (c[key] === 0) error([key], `${labelOf(key, c)} must be more than 0.`);
-    }
-    // The generator's flow formula takes a line as a rectangle with round
-    // ends, which needs the line to be wider than it is tall.
-    const mm = (n) => `${+n.toFixed(3)} mm`;
     const lineWidth = (c.nozzle_diameter * c.line_ratio) / 100;
     const anchorWidth = (c.nozzle_diameter * c.anchor_layer_line_ratio) / 100;
-    if (c.height_layer >= lineWidth) {
-      error(['height_layer', 'line_ratio'], `Layer height (${mm(c.height_layer)}) must be less than the line width (${mm(lineWidth)}).`);
-    }
     if (c.anchor_option !== 'anchor_layer' && c.height_firstlayer >= lineWidth) {
       error(['height_firstlayer', 'line_ratio'], `First layer height (${mm(c.height_firstlayer)}) must be less than the line width (${mm(lineWidth)}).`);
     }
     if (c.anchor_option !== 'no_anchor' && c.height_firstlayer >= anchorWidth) {
       error(['height_firstlayer', 'anchor_layer_line_ratio'], `First layer height (${mm(c.height_firstlayer)}) must be less than the anchor line width (${mm(anchorWidth)}).`);
     }
-    if (c.height_firstlayer < c.height_layer) {
-      warnings.push({
-        keys: ['height_firstlayer'],
-        message: `The first layer (${mm(c.height_firstlayer)}) is thinner than the other layers (${mm(c.height_layer)}).`,
-      });
-    }
-    for (const key of ['height_firstlayer', 'height_layer']) {
-      if (c[key] > c.nozzle_diameter) {
-        warnings.push({ keys: [key], message: `${labelOf(key, c)} (${mm(c[key])}) is more than the nozzle diameter (${mm(c.nozzle_diameter)}).` });
-      }
-    }
-    if (!Number.isInteger(c.tool_index)) error(['tool_index'], 'Tool index must be a whole number.');
     if (!Number.isInteger(c.anchor_perimeters)) error(['anchor_perimeters'], 'Anchor frame perimeters must be a whole number.');
-    if (c.fan_speed > 100) error(['fan_speed'], 'Fan cannot exceed 100%.');
-    if (c.fan_speed_firstlayer > 100) error(['fan_speed_firstlayer'], 'First layer fan cannot exceed 100%.');
     if (errors.length) return { errors, warnings };
 
     const r = gen.resolve(c);
     const width = r.fitWidth();
     const height = r.fitHeight();
-    const size = `${Math.round(width)} × ${Math.round(height)} mm`;
-    const shrink = 'Test fewer values, or shorten the sides in Pattern geometry.';
-    // Upstream keeps 5 mm of the bed free.
-    if (c.bed_shape === 'Round') {
-      if (Math.hypot(width, height) > Math.trunc(c.bed_x) - 5) {
-        error([...sweep, 'bed_x'], `The print (${size}) does not fit a ${c.bed_x} mm round bed. ${shrink}`);
-      }
-    } else if (width > Math.trunc(c.bed_x) - 5 || height > Math.trunc(c.bed_y) - 5) {
-      error([...sweep, 'bed_x', 'bed_y'], `The print (${size}) does not fit the ${c.bed_x} × ${c.bed_y} mm bed. ${shrink}`);
+    if (!fitsBed(c, width, height)) {
+      error(
+        [...sweep, 'bed_x', ...(c.bed_shape === 'Round' ? [] : ['bed_y'])],
+        `The print (${Math.round(width)} × ${Math.round(height)} mm) does not fit ${bedName(c)}. ` +
+          'Test fewer values, or shorten the sides in Pattern geometry.'
+      );
     }
 
     if (!c.acceleration_enable) {
@@ -533,10 +557,10 @@ const PASettings = (function (gen) {
     return { errors, warnings };
   }
 
-  const labelOf = (key, c) => {
-    const label = FIELDS[key].label;
+  function labelOf(key, c, fields = FIELDS) {
+    const label = fields[key].label;
     return typeof label === 'function' ? label(c) : label;
-  };
+  }
 
   /**
    * File name built from the settings that change the result, so a folder of
@@ -607,6 +631,7 @@ const PASettings = (function (gen) {
   return {
     DEFAULTS, FIRMWARES, MATERIALS, ANCHORS, GROUPS, FIELDS,
     isMarlin, sweepPresets, fieldVisible, labelOf, validate, fileName, estimate,
+    checkShared, fitsBed, bedName, ofNozzle,
   };
 })(typeof PAGenerator !== 'undefined' ? PAGenerator : require('./generator.js'));
 
