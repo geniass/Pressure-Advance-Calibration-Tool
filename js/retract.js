@@ -13,7 +13,7 @@ const RetractTower = (function (PS, J) {
 
   // Millimetres.
   const POST = 10;
-  const GAP = 30;
+  const MIN_GAP = 10;
   const BRIM = 3;
   /** Layers at the start of a band that carry the marker rib. */
   const RIB_LAYERS = 2;
@@ -40,7 +40,10 @@ const RetractTower = (function (PS, J) {
     ret_end: PARAMS.distance.sweep[1],
     ret_step: PARAMS.distance.sweep[2],
     band_height: 5,
-    min_layer_time: 10,
+    ret_gap: 30,
+    // Off, so walls print at the profile's speed and the nozzle arrives at
+    // each travel with the melt pressure of a normal print.
+    min_layer_time: 0,
   });
 
   // ---- geometry --------------------------------------------------------------
@@ -59,11 +62,12 @@ const RetractTower = (function (PS, J) {
     const values = bandValues(c);
     const bandLayers = Math.round(c.band_height / h);
     const min = [-BRIM, -BRIM];
-    const max = [2 * POST + GAP + BRIM, POST + BRIM];
+    const max = [2 * POST + c.ret_gap + BRIM, POST + BRIM];
     const baseTop = c.height_firstlayer + h;
     const bandHeight = bandLayers * h;
     return {
       spacing: J.lineSpacing(c),
+      gap: c.ret_gap,
       values, bandLayers, min, max,
       width: max[0] - min[0],
       depth: max[1] - min[1],
@@ -81,7 +85,7 @@ const RetractTower = (function (PS, J) {
    */
   function layerPaths(p, rib) {
     const s = p.spacing;
-    const right = POST + GAP;
+    const right = POST + p.gap;
     const inner = (x) => J.rect(x + s, s, x + POST - s, POST - s);
     const outer = (x) => J.rect(x, 0, x + POST, POST);
     const ribOf = (x) => (rib ? [J.rect(x - s, -s, x + POST + s, POST + s)] : []);
@@ -177,7 +181,7 @@ const RetractTower = (function (PS, J) {
       id: 'retsweep',
       title: 'Values to test',
       open: true,
-      fields: ['ret_param', 'ret_start', 'ret_end', 'ret_step', 'band_height'],
+      fields: ['ret_param', 'ret_start', 'ret_end', 'ret_step', 'band_height', 'ret_gap'],
       summary: (c) => `${param(c).label} ${c.ret_start} to ${c.ret_end} ${param(c).unit}, step ${c.ret_step}, ${bandValues(c).length} bands`,
     },
     {
@@ -226,10 +230,30 @@ const RetractTower = (function (PS, J) {
       unit: 'mm',
       step: 1,
       help:
-        `The tower is two ${POST} mm posts ${GAP} mm apart. The nozzle crosses the gap twice per layer. ` +
+        `The tower is two ${POST} mm posts. The nozzle crosses the gap between them twice per layer. ` +
         'A rib around both posts marks the start of each band. A taller band shows more crossings and takes longer.',
     },
-    min_layer_time: J.minLayerTime((c) => wallSpeed(c, plan(c))),
+    ret_gap: {
+      label: 'Gap between posts',
+      type: 'number',
+      unit: 'mm',
+      step: 5,
+      help: (c) =>
+        'A longer travel gives the nozzle longer to ooze. Use a gap like the longest travels in the prints that string. ' +
+        (c.ret_gap > 0 && c.speed_travel > 0 ? `This gap takes about ${+(c.ret_gap / c.speed_travel).toFixed(2)} s at your travel speed, before acceleration.` : ''),
+    },
+    min_layer_time: {
+      ...J.minLayerTime((c) => wallSpeed(c, plan(c))),
+      help: (c) => {
+        const speed = wallSpeed(c, plan(c));
+        return (
+          'Off at 0, so walls print at your wall speed and the nozzle oozes as it does in a normal print. ' +
+          'The posts are small and get little time to cool, so their walls may look rough; judge the strings. ' +
+          `A value above 0 slows walls until a layer takes that long, never below ${J.MIN_SPEED} mm/s, which hides stringing.` +
+          (Number.isFinite(speed) ? ` Walls now print at about ${Math.round(speed)} mm/s.` : '')
+        );
+      },
+    },
 
     material: { ...PS.FIELDS.material, help: 'Fills in the settings below that the maker publishes a number for. Goes into the file name.' },
     hotend_temp: {
@@ -290,12 +314,13 @@ const RetractTower = (function (PS, J) {
     }
 
     J.checkTower(c, errors, MIN_BAND_LAYERS);
+    if (c.ret_gap < MIN_GAP) error(['ret_gap'], `The gap must be at least ${MIN_GAP} mm for strings to show.`);
     if (errors.length) return { errors, warnings };
 
     const p = plan(c);
     if (!PS.fitsBed(c, p.width, p.depth)) {
       error(
-        ['bed_x', ...(c.bed_shape === 'Round' ? [] : ['bed_y'])],
+        ['ret_gap', 'bed_x', ...(c.bed_shape === 'Round' ? [] : ['bed_y'])],
         `The tower's base (${Math.round(p.width)} × ${Math.round(p.depth)} mm) does not fit ${PS.bedName(c)}.`
       );
     }
@@ -319,10 +344,13 @@ const RetractTower = (function (PS, J) {
       J.cleanName(c.label),
       `${param(c).short}${c.ret_start}-${c.ret_end}x${c.ret_step}`,
       `${c.hotend_temp}C`,
+      `w${c.speed_perimeter}mms`,
       `t${c.speed_travel}mms`,
       `n${c.nozzle_diameter}`,
       `lh${c.height_layer}`,
       c.fw_retract ? 'fw' : '',
+      c.ret_gap !== DEFAULTS.ret_gap ? `gap${c.ret_gap}` : '',
+      c.min_layer_time > 0 ? `mlt${c.min_layer_time}` : '',
     ].filter(Boolean).join('_');
   }
 

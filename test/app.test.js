@@ -6,7 +6,13 @@ const Tower = require('../js/tower.js');
 
 const pa = { id: 'pa', settings: PA, presetOwn: ['hotend_temp'] };
 const tower = { id: 'temp', settings: Tower, own: ['filename', 'band_height'], presetOwn: ['temp_start', 'temp_end', 'temp_step'] };
-const ret = { id: 'ret', settings: require('../js/retract.js'), own: ['filename', 'band_height'], presetOwn: ['hotend_temp'], presetGroup: 'pa' };
+const ret = { id: 'ret', settings: require('../js/retract.js'), own: ['filename', 'band_height', 'min_layer_time'], presetOwn: ['hotend_temp'], presetGroup: 'pa' };
+
+test('a minimum layer time set for the temperature tower does not slow the retraction tower', () => {
+  const saved = { values: { min_layer_time: 10 } };
+  assert.equal(initialValues(saved, tower).min_layer_time, 10);
+  assert.equal(initialValues(saved, ret).min_layer_time, 0);
+});
 
 test('the retraction page keeps a temperature tuned on the pages it shares presets with', () => {
   const saved = { values: { material: 'PLA', hotend_temp: 205 }, applied: { pa: 'PLA', temp: 'PLA' } };

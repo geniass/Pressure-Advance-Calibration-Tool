@@ -3,9 +3,10 @@
  *
  * The tower is a stack of bands, one per temperature. Each band is two hollow
  * columns with a gap between them (stringing), a wing on one column that
- * leans out at increasing angles (overhangs), a spike in the gap that can be
- * snapped off (layer bonding), and a floor across the top whose first layer
- * spans the gap unsupported (bridging).
+ * leans out at increasing angles (overhangs), a spike beside the wing that can
+ * be snapped off (layer bonding), and a floor across the top whose first layer
+ * spans the gap unsupported (bridging). The spike stands on the part of the
+ * floor that covers the wing of the band below.
  *
  * No DOM access, so it runs under Node for tests.
  */
@@ -20,9 +21,9 @@ const TempTower = (function (PS, J) {
   /** Overhang angles from vertical, each used for an equal share of a band's wall layers. */
   const ANGLES = [30, 45, 60];
   const SPIKE_BASE = 4;
-  /** Distance from the right column's wall to the spike's nearest face. */
+  /** Least distance kept between the foot of the wing and the spike's base. */
   const SPIKE_CLEARANCE = 1;
-  /** Wall layers left empty above the spike, so the bridge does not weld to its tip. */
+  /** Wall layers left empty above the spike, so the wing leaning over it does not weld to its tip. */
   const SPIKE_HEADROOM = 6;
   /** The first floor layer is the bridge; the rest give the next band something solid to stand on. */
   const FLOOR_LAYERS = 3;
@@ -94,8 +95,13 @@ const TempTower = (function (PS, J) {
     if (i >= p.spikeLayers) return [];
     const s = p.spacing;
     const tip = s;
-    const side = SPIKE_BASE - s - ((SPIKE_BASE - s - tip) * i) / (p.spikeLayers - 1);
-    const cx = COLUMN + GAP - SPIKE_CLEARANCE - SPIKE_BASE / 2;
+    // The wing starts `WING_START` out from the column, so a short band's
+    // floor has less room than `SPIKE_BASE` beside it.
+    const base = Math.max(tip, Math.min(SPIKE_BASE, p.maxReach - WING_START - SPIKE_CLEARANCE) - s);
+    const side = base - ((base - tip) * i) / (p.spikeLayers - 1);
+    // Its outer face is vertical, above the wall of the wing below, so the
+    // taper moves its inner face away from the wing as the wing leans out.
+    const cx = -p.maxReach + side / 2;
     const cy = COLUMN / 2;
     // Evenly spaced from one line across at the centre, which leaves no hole,
     // out to `side`. Neighbours may sit up to a quarter further apart than
@@ -119,10 +125,10 @@ const TempTower = (function (PS, J) {
       [[-s / 2, s], [-d + s, s], [-d + s, COLUMN - s], [-s / 2, COLUMN - s]],
       [[-s / 2, COLUMN], [-d, COLUMN], [-d, 0], [-s / 2, 0]],
     ];
-    const left = [...column(0), ...wing];
-    const right = [...spikePaths(p, i), ...column(COLUMN + GAP)];
+    const spike = spikePaths(p, i);
+    const right = column(COLUMN + GAP);
     // Alternating the order gives one travel across the gap per layer.
-    return i % 2 ? [...right, ...left] : [...left, ...right];
+    return i % 2 ? [...right, ...column(0), ...wing, ...spike] : [...spike, ...column(0), ...wing, ...right];
   }
 
   /** Wall speed in mm/s for wall layer `i`, after slowing to reach the minimum layer time. */

@@ -110,20 +110,29 @@ test('the spike is solid: loops at most a line apart, down to one line across', 
   }
 });
 
-test('the file prints the spike in the gap beside the right column, and nothing there under the bridge', () => {
+test('the spike stands at the outer edge of the floor over the wing, clear of the wing beside it', () => {
+  const short = { ...D, band_height: 3 };
+  for (const c of [D, short, { ...D, nozzle_diameter: 0.8, height_layer: 0.3 }]) {
+    const p = T.plan(c);
+    for (let i = 0; i < p.spikeLayers; i++) {
+      const xs = T.spikePaths(p, i).flat().map(([x]) => x);
+      assert.ok(Math.abs(Math.min(...xs) + p.maxReach) < 1e-9, `layer ${i}`);
+      // Line centres one line width apart would touch.
+      assert.ok(-p.reach[i] - Math.max(...xs) > 2 * p.spacing, `layer ${i}`);
+    }
+  }
+  assert.deepEqual(T.validate(short).errors, []);
+});
+
+test('the file prints the spike left of the wing, and nothing there for the last wall layers', () => {
   const p = T.plan(D);
-  const x0 = T.plan(D).offset[0];
-  const inSpike = (m) => m.comment === 'Wall' && m.X > x0 + 19.5 && m.X < x0 + 24.5;
+  const x0 = p.offset[0];
   const walls = moves(T.generate(D)).filter((m) => m.comment === 'Wall');
   const zOf = (i) => +(p.bands[1].from + (i + 1) * 0.2).toFixed(3);
-  const at = (i) => walls.filter((m) => m.z === zOf(i) && inSpike(m));
-  assert.ok(at(0).length >= 16, String(at(0).length));
-  assert.ok(at(p.spikeLayers - 1).length >= 4);
-  assert.equal(at(p.spikeLayers).length, 0);
-  assert.equal(at(p.wallLayers - 1).length, 0);
-  // Clear of the right column, whose wall is centred on 25 mm.
-  const nearest = Math.max(...at(0).map((m) => m.X)) - x0;
-  assert.ok(nearest < 25 - 0.45 && nearest > 23, String(nearest));
+  const beside = (i) => walls.filter((m) => m.z === zOf(i) && m.X - x0 < -p.reach[i] - 1);
+  assert.ok(beside(0).length >= 16, String(beside(0).length));
+  assert.ok(beside(p.spikeLayers - 1).length >= 4);
+  assert.equal(beside(p.spikeLayers).length, 0);
 });
 
 test('a tool index reaches the RepRapFirmware temperature command', () => {

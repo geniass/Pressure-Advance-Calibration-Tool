@@ -52,7 +52,7 @@
   PAApp.start({
     id: 'ret',
     settings: R,
-    own: ['filename', 'band_height'],
+    own: ['filename', 'band_height', 'min_layer_time'],
     presetOwn: ['hotend_temp'],
     // Its presets are the pressure advance tool's.
     presetGroup: 'pa',

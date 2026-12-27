@@ -70,6 +70,20 @@ test('the nozzle crosses the gap twice per layer, retracted', () => {
   assert.equal(crossings, 2 * layers);
 });
 
+test('walls print at the wall speed unless a minimum layer time is set', () => {
+  const feeds = (c) => new Set(band(lines(c), 2).filter((line) => line.endsWith('; Wall')).map((line) => /F(\d+)/.exec(line)[1]));
+  assert.deepEqual([...feeds({})], [String(D.speed_perimeter * 60)]);
+  assert.deepEqual([...feeds({ min_layer_time: 1000 })], ['600']);
+});
+
+test('the gap setting moves the right post and the base with it', () => {
+  const maxX = (c) => Math.max(...lines(c).map((line) => Number(/X([-\d.]+)/.exec(line)?.[1])).filter(Number.isFinite));
+  assert.ok(Math.abs(maxX({ ret_gap: 50 }) - maxX({}) - 10) < 1e-6);
+  assert.equal(R.plan({ ...D, ret_gap: 50 }).width - R.plan(D).width, 20);
+  assert.deepEqual(R.validate({ ...D, ret_gap: 5 }).errors.map((e) => e.keys), [['ret_gap']]);
+  assert.deepEqual(R.validate({ ...D, ret_gap: 400 }).errors.map((e) => e.keys[0]), ['ret_gap']);
+});
+
 test('a speed sweep changes only the feed rate of the chosen move', () => {
   const retract = band(lines({ ret_param: 'retract_speed', ret_start: 20, ret_end: 40, ret_step: 20 }), 2).map(code);
   assert.ok(retract.includes('G1 E-0.5 F2400'));
@@ -150,7 +164,7 @@ test('unusable sweeps are rejected on the fields that cause them', () => {
   assert.deepEqual(keys({ ret_end: 1.3 }), ['ret_start', 'ret_end', 'ret_step']);
   assert.deepEqual(keys({ ret_param: 'retract_speed', ret_start: 0, ret_end: 40, ret_step: 10 }), ['ret_start', 'ret_end']);
   assert.deepEqual(keys({ band_height: 1 }), ['band_height', 'height_layer']);
-  assert.deepEqual(keys({ bed_x: 50 }), ['bed_x', 'bed_y']);
+  assert.deepEqual(keys({ bed_x: 50 }), ['ret_gap', 'bed_x', 'bed_y']);
   assert.match(R.validate({ ...D, ret_end: 1.3 }).errors[0].message, /Use 1.2 or 1.4 as the top/);
 });
 
@@ -165,9 +179,10 @@ test('the fixed retraction settings are hidden while their own setting is swept'
 });
 
 test('file name carries the swept setting and what changes the result', () => {
-  assert.equal(R.fileName(D), 'RET_dist0.2-1.2x0.2_200C_t120mms_n0.4_lh0.2');
+  assert.equal(R.fileName(D), 'RET_dist0.2-1.2x0.2_200C_w100mms_t120mms_n0.4_lh0.2');
   assert.equal(
     R.fileName({ ...D, material: 'PETG', ret_param: 'retract_speed', ret_start: 20, ret_end: 60, ret_step: 10, fw_retract: true }),
-    'RET_PETG_rs20-60x10_200C_t120mms_n0.4_lh0.2_fw'
+    'RET_PETG_rs20-60x10_200C_w100mms_t120mms_n0.4_lh0.2_fw'
   );
+  assert.equal(R.fileName({ ...D, ret_gap: 50, min_layer_time: 5 }), 'RET_dist0.2-1.2x0.2_200C_w100mms_t120mms_n0.4_lh0.2_gap50_mlt5');
 });
