@@ -119,6 +119,12 @@ const PrintJob = (function (gen, PS) {
       unretract();
       at = to;
     }
+    /** Retracts and moves to `to`, staying retracted until the next `draw`. */
+    function park(to) {
+      retract();
+      out.push(`G0 ${xy(to)} F${travelFeed} ; Park`);
+      at = to;
+    }
     function draw(points, speed, height, comment) {
       travel(points[0]);
       for (const to of points.slice(1)) {
@@ -195,7 +201,7 @@ const PrintJob = (function (gen, PS) {
       return out.join('\n');
     }
 
-    return { out, retraction, begin, base, draw, layer, end };
+    return { out, retraction, begin, base, draw, park, layer, end };
   }
 
   /** Comment lines recording the settings, start and end g-code of a run. */

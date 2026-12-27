@@ -32,6 +32,8 @@ const TempTower = (function (PS, J) {
   const MAX_BANDS = 20;
   /** Klipper `min_extrude_temp` and Marlin `EXTRUDE_MINTEMP` both default to this. */
   const COLD_EXTRUSION = 170;
+  /** Degrees either side of a band's temperature that the Klipper wait accepts. */
+  const WAIT_TOLERANCE = 2;
   /** Degrees either side of a material's usual temperature that its preset tests. */
   const SPREAD = 15;
 
@@ -41,6 +43,7 @@ const TempTower = (function (PS, J) {
     temp_end: 195,
     temp_step: 5,
     band_height: 6,
+    temp_wait: true,
     speed_bridge: 30,
     min_layer_time: 10,
   });
@@ -148,6 +151,25 @@ const TempTower = (function (PS, J) {
     return `M104 S${temp}${c.tool_index ? ` T${c.tool_index}` : ''}`;
   }
 
+  /**
+   * The command that holds the print until the hotend reaches `temp`, sent
+   * after `setTemperature`. Each firmware needs its own, because the towers
+   * usually cool from band to band:
+   *  - Marlin's `M109 S` waits only when heating; `M109 R` also waits when cooling.
+   *  - Klipper's `M109` does not wait for cooling under watermark control
+   *    (`ControlBangBang.check_busy` in klippy/extras/heaters.py), so the
+   *    wait is on the sensor reading.
+   *  - RepRapFirmware's `M116` waits until every heater is within tolerance
+   *    of its target, in either direction.
+   */
+  function waitForTemperature(c, temp) {
+    if (c.firmware === 'klipper') {
+      return `TEMPERATURE_WAIT SENSOR=${c.extruder_name || 'extruder'} MINIMUM=${temp - WAIT_TOLERANCE} MAXIMUM=${temp + WAIT_TOLERANCE}`;
+    }
+    if (c.firmware === 'rrf3') return 'M116';
+    return `M109 R${temp}${c.tool_index ? ` T${c.tool_index}` : ''}`;
+  }
+
   /** What an unedited start g-code box holds, and what the file runs before the tower. */
   const startGCode = (c, replace) => J.startGCode(c, temperatures(c)[0], replace);
 
@@ -197,6 +219,11 @@ const TempTower = (function (PS, J) {
           job.out.push(`${setTemperature(c, p.bands[k + 1].temp)} ; Temperature for band ${k + 2}`);
         }
       }
+      if (c.temp_wait && k + 1 < p.bands.length) {
+        // Over the brim, so what oozes during the wait does not land on the tower.
+        job.park([p.min[0] + BRIM / 2, p.min[1] + BRIM / 2]);
+        job.out.push(`${waitForTemperature(c, p.bands[k + 1].temp)} ; Wait for band ${k + 2}'s temperature`);
+      }
     });
     return job.end();
   }
@@ -221,7 +248,7 @@ const TempTower = (function (PS, J) {
       id: 'range',
       title: 'Temperatures to test',
       open: true,
-      fields: ['temp_start', 'temp_end', 'temp_step', 'band_height'],
+      fields: ['temp_start', 'temp_end', 'temp_step', 'band_height', 'temp_wait'],
       summary: (c) => `${c.temp_start} to ${c.temp_end} °C, step ${c.temp_step}, ${temperatures(c).length} bands`,
     },
     {
@@ -271,6 +298,14 @@ const TempTower = (function (PS, J) {
         `Each band has two columns with a ${GAP} mm gap between them, a wing that leans out at ` +
         `${ANGLES.join('°, ')}° from vertical, a spike to snap off, and a bridge across the top. ` +
         'A taller band gives more wall to judge and a longer overhang, and takes longer to print.',
+    },
+    temp_wait: {
+      label: 'Wait for each temperature',
+      type: 'checkbox',
+      help: (c) =>
+        'The temperature is changed while the floor of a band prints. With this on, the nozzle then retracts, moves over the ' +
+        'brim and waits until the hotend has reached the next band\'s temperature, so the whole band prints at it. ' +
+        `Expect a small blob on the brim. The print time shown does not include the waits. Uses ${waitForTemperature(c, 200).split(' ')[0]}.`,
     },
     min_layer_time: J.minLayerTime((c) => wallSpeed(c, plan(c), 0)),
     speed_bridge: { label: 'Bridge speed', type: 'number', unit: 'mm/s', step: 1, help: 'For the bridge that closes each band.' },
@@ -349,6 +384,7 @@ const TempTower = (function (PS, J) {
       `n${c.nozzle_diameter}`,
       `lh${c.height_layer}`,
       c.band_height !== DEFAULTS.band_height ? `bh${c.band_height}` : '',
+      c.temp_wait ? '' : 'nowait',
     ].filter(Boolean).join('_');
   }
 

@@ -77,6 +77,33 @@ test('a band changes temperature after its bridge and before the next band\'s wa
   assert.ok(after.findIndex((line) => line.endsWith('; Floor')) < nextBand);
 });
 
+test('after each band but the last, the nozzle parks retracted over the brim and waits before any printing', () => {
+  const lines = T.generate({ ...D, firmware: 'marlin1_1_9', zhop_enable: false }).split('\n');
+  const waits = lines.flatMap((line, i) => (line.startsWith('M109 R') ? [i] : []));
+  assert.deepEqual(waits.map((i) => lines[i].split(' ;')[0]), ['M109 R220', 'M109 R215', 'M109 R210', 'M109 R205', 'M109 R200', 'M109 R195']);
+  const p = T.plan(D);
+  for (const i of waits) {
+    assert.match(lines[i - 3], /; Floor$/);
+    assert.match(lines[i - 2], /; Retract$/);
+    const [, x, y] = /^G0 X([-\d.]+) Y([-\d.]+) .*; Park$/.exec(lines[i - 1]).map(Number);
+    assert.ok(x - p.offset[0] < -p.maxReach - 1 && y - p.offset[1] < -1, lines[i - 1]);
+    assert.match(lines[i + 1], /^; Band \d/);
+    // The first wall of the next band is reached by a travel and primed.
+    assert.match(lines[i + 3], /; Travel$/);
+    assert.match(lines[i + 4], /; Unretract$/);
+  }
+});
+
+test('the wait command is the one that waits for cooling on each firmware, and can be turned off', () => {
+  const wait = (c) => T.generate({ ...D, temp_end: 220, ...c }).split('\n').filter((l) => l.includes('; Wait for band')).map((l) => l.split(' ;')[0]);
+  assert.deepEqual(wait({ firmware: 'klipper' }), ['TEMPERATURE_WAIT SENSOR=extruder MINIMUM=218 MAXIMUM=222']);
+  assert.deepEqual(wait({ firmware: 'klipper', extruder_name: 'extruder1' }), ['TEMPERATURE_WAIT SENSOR=extruder1 MINIMUM=218 MAXIMUM=222']);
+  assert.deepEqual(wait({ firmware: 'marlin1_1_9', tool_index: 1 }), ['M109 R220 T1']);
+  assert.deepEqual(wait({ firmware: 'rrf3' }), ['M116']);
+  assert.deepEqual(wait({ temp_wait: false }), []);
+  assert.ok(!T.generate({ ...D, temp_wait: false }).includes('; Park'));
+});
+
 test('the wing leans out by the tangent of 30, 45 and 60 degrees, a third of a band each', () => {
   const { reach, wallLayers } = T.plan(D);
   assert.equal(wallLayers, 27);
