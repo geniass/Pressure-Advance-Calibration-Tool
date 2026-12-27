@@ -33,12 +33,22 @@ test('band values run from bottom to top without rounding drift', () => {
 
 test('each band retracts and unretracts by its own distance', () => {
   const all = lines({});
-  for (const [n, distance] of [[1, 0.2], [3, 0.6], [6, 1.2]]) {
-    const moves = band(all, n).filter((line) => /^G1 E/.test(line)).map(code);
-    // The first unretract of a band follows a retract made in the band below.
-    const own = moves.slice(moves.findIndex((m) => m.startsWith('G1 E-')));
+  // The top band is left out: it ends with the retraction before the end g-code.
+  for (const [n, distance] of [[1, 0.2], [3, 0.6], [5, 1]]) {
+    const own = band(all, n).filter((line) => /^G1 E/.test(line)).map(code);
     assert.ok(own.length > 50, `band ${n}`);
     assert.deepEqual([...new Set(own)], [`G1 E-${distance} F2100`, `G1 E${distance} F2100`], `band ${n}`);
+    // Every retraction is undone inside its own band.
+    assert.equal(own.filter((m) => m.startsWith('G1 E-')).length * 2, own.length, `band ${n}`);
+  }
+});
+
+test('nothing is printed while retracted', () => {
+  let retracted = false;
+  for (const line of lines({})) {
+    if (/^G1 E-/.test(line)) retracted = true;
+    else if (/^G1 E/.test(line)) retracted = false;
+    else if (/^G1 X/.test(line)) assert.equal(retracted, false, line);
   }
 });
 
@@ -85,7 +95,9 @@ test('with firmware retraction each band sends its value to the firmware', () =>
   assert.deepEqual(sent({ firmware: 'marlin1_1_9' })[0], 'M207 S0.2');
   const speed = { ret_param: 'retract_speed', ret_start: 20, ret_end: 40, ret_step: 20 };
   assert.deepEqual(sent(speed), ['SET_RETRACTION RETRACT_SPEED=20', 'SET_RETRACTION RETRACT_SPEED=40']);
-  assert.deepEqual(sent({ ...speed, firmware: 'rrf3' }), ['M207 F1200', 'M207 F2400']);
+  assert.deepEqual(sent({ ...speed, firmware: 'marlin1_1_9' }), ['M207 F1200', 'M207 F2400']);
+  // RepRapFirmware's F alone would change the unretract speed too.
+  assert.deepEqual(sent({ ...speed, firmware: 'rrf3', speed_unretract: 30 }), ['M207 F1200 T1800', 'M207 F2400 T1800']);
   assert.deepEqual(sent({ ...speed, ret_param: 'unretract_speed', firmware: 'rrf3' }), ['M207 T1200', 'M207 T2400']);
   assert.ok(!lines({ fw_retract: true }).some((line) => /^G1 E-/.test(line)));
 });

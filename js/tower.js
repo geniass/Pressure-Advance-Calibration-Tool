@@ -97,11 +97,14 @@ const TempTower = (function (PS, J) {
     const side = SPIKE_BASE - s - ((SPIKE_BASE - s - tip) * i) / (p.spikeLayers - 1);
     const cx = COLUMN + GAP - SPIKE_CLEARANCE - SPIKE_BASE / 2;
     const cy = COLUMN / 2;
-    const loops = [];
-    for (let a = side; a >= tip - 1e-9; a -= 2 * s) {
-      loops.unshift(J.rect(cx - a / 2, cy - a / 2, cx + a / 2, cy + a / 2));
-    }
-    return loops;
+    // Evenly spaced from one line across at the centre, which leaves no hole,
+    // out to `side`. Neighbours may sit up to a quarter further apart than
+    // touching lines before another loop is added.
+    const count = Math.max(0, Math.ceil((side - tip) / (2 * s) - 0.25)) + 1;
+    return Array.from({ length: count }, (_, j) => {
+      const a = count === 1 ? side : tip + ((side - tip) * j) / (count - 1);
+      return J.rect(cx - a / 2, cy - a / 2, cx + a / 2, cy + a / 2);
+    });
   }
 
   /** The paths of one wall layer, in print order. `i` counts wall layers within the band. */

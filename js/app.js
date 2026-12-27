@@ -7,7 +7,8 @@
  *   id            key for what is stored per tool
  *   settings      { DEFAULTS, GROUPS, FIELDS, MATERIALS, fieldVisible, labelOf, validate, fileName }
  *   own           setting names stored per tool; every other setting is shared between tools
- *   presetOwn     the settings in this tool's material presets that no other tool's presets set
+ *   presetOwn     the settings in this tool's material presets that no tool outside its preset group sets
+ *   presetGroup   optional id shared by tools whose presets set the same settings; defaults to `id`
  *   generate      (values) => the g-code file
  *   gcodeDefault  (key, values) => what an unedited start or end g-code box holds
  *   startPreview  (values) => the start g-code as the file will run it
@@ -62,6 +63,9 @@ const PAApp = (function () {
     return only ? Object.fromEntries(Object.entries(all).filter(([key]) => only.includes(key))) : all;
   }
 
+  /** Tools whose presets set the same settings record one applied material between them. */
+  const presetGroup = (tool) => tool.presetGroup || tool.id;
+
   /** The settings a page starts with, from what is stored. */
   function initialValues(saved, tool) {
     const S = tool.settings;
@@ -77,7 +81,7 @@ const PAApp = (function () {
     // the part of its preset that no other tool sets. Stores written before
     // tools existed have no record; the pressure advance tool wrote those
     // with its preset applied.
-    const applied = (saved.applied || {})[tool.id] ?? (tool.id === 'pa' ? values.material : '');
+    const applied = (saved.applied || {})[presetGroup(tool)] ?? (presetGroup(tool) === 'pa' ? values.material : '');
     return Object.assign(values, presetChanges(S, applied, values.material, tool.presetOwn));
   }
 
@@ -99,7 +103,7 @@ const PAApp = (function () {
         localStorage.setItem(STORE, JSON.stringify({
           values: all,
           open: { ...latest.open, ...open },
-          applied: { ...latest.applied, [tool.id]: values.material },
+          applied: { ...latest.applied, [presetGroup(tool)]: values.material },
         }));
       } catch {
         // Storage can be unavailable (private windows). The page still works.
@@ -446,7 +450,7 @@ const PAApp = (function () {
     });
     byId('filename').addEventListener('blur', renderFileName);
     byId('reset-all').addEventListener('click', () => {
-      if (confirm('Reset every setting on this page, including start and end g-code, to its default? Settings the other page also has are reset there too.')) set({ ...S.DEFAULTS });
+      if (confirm('Reset every setting on this page, including start and end g-code, to its default? Settings the other pages also have are reset there too.')) set({ ...S.DEFAULTS });
     });
     byId('download').addEventListener('click', () => {
       const link = el('a', {

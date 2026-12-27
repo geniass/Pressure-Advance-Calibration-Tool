@@ -54,6 +54,8 @@
     settings: R,
     own: ['filename', 'band_height'],
     presetOwn: ['hotend_temp'],
+    // Its presets are the pressure advance tool's.
+    presetGroup: 'pa',
     generate: (values) => R.generate(values),
     gcodeDefault: (key, values) =>
       key === 'start_gcode' ? R.startGCode({ ...values, start_gcode: '' }) : R.endGCodeDefault(values),
@@ -64,6 +66,8 @@
     /** A range in millimetres means nothing as a speed, so a new setting gets its own starting range. */
     adjust(all, before, changes) {
       if (!('ret_param' in all) || all.ret_param === before.ret_param) return;
+      // A value picked for the previous setting would be offered in the wrong unit.
+      document.getElementById('best').value = '';
       const [ret_start, ret_end, ret_step] = R.PARAMS[all.ret_param].sweep;
       Object.assign(all, { ret_start, ret_end, ret_step }, changes);
     },

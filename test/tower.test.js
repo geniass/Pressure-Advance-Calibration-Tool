@@ -96,18 +96,34 @@ test('the spike tapers to two lines wide and stops below the bridge', () => {
   assert.ok(Math.abs(outerSide(0) - 4) < 1e-9);
   assert.ok(Math.abs(outerSide(p.spikeLayers - 1) - 2 * p.spacing) < 1e-9);
   for (let i = 1; i < p.spikeLayers; i++) assert.ok(outerSide(i) < outerSide(i - 1));
-  assert.equal(p.spikeLayers, p.wallLayers - 6);
   assert.deepEqual(T.spikePaths(p, p.spikeLayers), []);
-  // Solid at the base: loops one line apart down to the middle.
-  assert.equal(T.spikePaths(p, 0).length, 4);
 });
 
-test('the spike stands in the gap, clear of both columns', () => {
+test('the spike is solid: loops at most a line apart, down to one line across', () => {
+  for (const c of [D, { ...D, nozzle_diameter: 0.8, height_layer: 0.3 }]) {
+    const p = T.plan(c);
+    for (let i = 0; i < p.spikeLayers; i++) {
+      const sides = T.spikePaths(p, i).map((loop) => loop[1][0] - loop[0][0]);
+      assert.ok(sides[0] <= 1.5 * p.spacing + 1e-9, `layer ${i}`);
+      sides.slice(1).forEach((side, j) => assert.ok(side - sides[j] <= 2 * p.spacing * 1.25, `layer ${i}`));
+    }
+  }
+});
+
+test('the file prints the spike in the gap beside the right column, and nothing there under the bridge', () => {
   const p = T.plan(D);
-  const xs = T.spikePaths(p, 0).flat().map(([x]) => x);
-  const half = p.spacing / 2;
-  assert.ok(Math.min(...xs) - half > 10 + half);
-  assert.ok(Math.abs(25 - half - (Math.max(...xs) + half) - 1) < 0.25);
+  const x0 = T.plan(D).offset[0];
+  const inSpike = (m) => m.comment === 'Wall' && m.X > x0 + 19.5 && m.X < x0 + 24.5;
+  const walls = moves(T.generate(D)).filter((m) => m.comment === 'Wall');
+  const zOf = (i) => +(p.bands[1].from + (i + 1) * 0.2).toFixed(3);
+  const at = (i) => walls.filter((m) => m.z === zOf(i) && inSpike(m));
+  assert.ok(at(0).length >= 16, String(at(0).length));
+  assert.ok(at(p.spikeLayers - 1).length >= 4);
+  assert.equal(at(p.spikeLayers).length, 0);
+  assert.equal(at(p.wallLayers - 1).length, 0);
+  // Clear of the right column, whose wall is centred on 25 mm.
+  const nearest = Math.max(...at(0).map((m) => m.X)) - x0;
+  assert.ok(nearest < 25 - 0.45 && nearest > 23, String(nearest));
 });
 
 test('a tool index reaches the RepRapFirmware temperature command', () => {

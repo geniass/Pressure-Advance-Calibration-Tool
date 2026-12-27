@@ -100,7 +100,12 @@ const RetractTower = (function (PS, J) {
   function firmwareCommand(c, value) {
     const perMinute = Math.round(value * 60);
     const klipper = { distance: `RETRACT_LENGTH=${value}`, retract_speed: `RETRACT_SPEED=${value}`, unretract_speed: `UNRETRACT_SPEED=${value}` };
-    const rrf = { distance: `S${value}`, retract_speed: `F${perMinute}`, unretract_speed: `T${perMinute}` };
+    // RepRapFirmware's F sets both speeds unless T follows it.
+    const rrf = {
+      distance: `S${value}`,
+      retract_speed: `F${perMinute} T${Math.round(c.speed_unretract * 60)}`,
+      unretract_speed: `T${perMinute}`,
+    };
     const marlin = { distance: `S${value}`, retract_speed: `F${perMinute}` };
     if (c.firmware === 'klipper') return klipper[c.ret_param] ? `SET_RETRACTION ${klipper[c.ret_param]}` : null;
     const words = (c.firmware === 'rrf3' ? rrf : marlin)[c.ret_param];
@@ -240,7 +245,11 @@ const RetractTower = (function (PS, J) {
     },
     retract_dist: { ...J.FIELDS.retract_dist, show: notSwept('retract_dist', (c) => !c.fw_retract) },
     speed_retract: { ...J.FIELDS.speed_retract, show: notSwept('speed_retract', (c) => !c.fw_retract) },
-    speed_unretract: { ...J.FIELDS.speed_unretract, show: notSwept('speed_unretract', (c) => !c.fw_retract) },
+    speed_unretract: {
+      ...J.FIELDS.speed_unretract,
+      show: notSwept('speed_unretract', (c) => !c.fw_retract || (c.firmware === 'rrf3' && c.ret_param === 'retract_speed')),
+      help: (c) => (c.fw_retract ? 'Sent with each band\'s retract speed, because RepRapFirmware otherwise uses one speed for both.' : ''),
+    },
     zhop_enable: { ...J.FIELDS.zhop_enable, show: notSwept('zhop_height') },
     zhop_height: { ...J.FIELDS.zhop_height, show: notSwept('zhop_height', (c) => c.zhop_enable) },
     extruder_name: {

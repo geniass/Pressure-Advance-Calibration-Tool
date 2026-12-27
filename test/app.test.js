@@ -5,7 +5,21 @@ const PA = require('../js/settings.js');
 const Tower = require('../js/tower.js');
 
 const pa = { id: 'pa', settings: PA, presetOwn: ['hotend_temp'] };
-const tower = { id: 'temp', settings: Tower, own: ['filename'], presetOwn: ['temp_start', 'temp_end', 'temp_step'] };
+const tower = { id: 'temp', settings: Tower, own: ['filename', 'band_height'], presetOwn: ['temp_start', 'temp_end', 'temp_step'] };
+const ret = { id: 'ret', settings: require('../js/retract.js'), own: ['filename', 'band_height'], presetOwn: ['hotend_temp'], presetGroup: 'pa' };
+
+test('the retraction page keeps a temperature tuned on the pages it shares presets with', () => {
+  const saved = { values: { material: 'PLA', hotend_temp: 205 }, applied: { pa: 'PLA', temp: 'PLA' } };
+  assert.equal(initialValues(saved, ret).hotend_temp, 205);
+  const fromTower = { values: { material: 'PETG', hotend_temp: 200 }, applied: { pa: '', temp: 'PETG' } };
+  assert.equal(initialValues(fromTower, ret).hotend_temp, 240);
+});
+
+test('each tower keeps its own band height', () => {
+  const saved = { values: { temp_band_height: 8, ret_band_height: 4, band_height: 99 } };
+  assert.equal(initialValues(saved, tower).band_height, 8);
+  assert.equal(initialValues(saved, ret).band_height, 4);
+});
 
 test('an empty store gives the defaults', () => {
   assert.deepEqual(initialValues({}, pa), { ...PA.DEFAULTS });
