@@ -10,28 +10,6 @@
     return text === '' ? NaN : Number(text);
   };
 
-  /** The tower drawn as a stack, top band first, as it stands on the bed. */
-  function renderBands(app, plan) {
-    const { el } = app;
-    const best = bestValue();
-    const rows = plan.bands
-      .map((band, k) =>
-        el(
-          'li',
-          { className: `band band-${k % 2}${band.temp === best ? ' best' : ''}` },
-          el('span', { className: 'band-n' }, `Band ${k + 1}`),
-          el('strong', {}, `${band.temp} °C`),
-          el('span', { className: 'band-z' }, `${app.fmt(band.from)} to ${app.fmt(band.to)} mm`)
-        )
-      )
-      .reverse();
-    app.byId('strip').replaceChildren(
-      el('p', { className: 'help' }, 'Top of the tower'),
-      el('ol', { className: 'bands', reversed: true }, ...rows),
-      el('p', { className: 'help' }, 'Bed. Heights are measured from it; each band ends in a solid floor you can see from the side.')
-    );
-  }
-
   function renderStats(app, plan) {
     const { values, duration } = app;
     const accel = values.acceleration_enable ? values.acceleration : 0;
@@ -65,37 +43,14 @@
   PAApp.start({
     id: 'temp',
     settings: T,
-    own: ['filename'],
+    own: ['filename', 'band_height'],
     presetOwn: ['temp_start', 'temp_end', 'temp_step'],
     generate: (values) => T.generate(values),
     gcodeDefault: (key, values) =>
       key === 'start_gcode' ? T.startGCode({ ...values, start_gcode: '' }) : T.endGCodeDefault(values),
     startPreview: (values) => T.startGCode(values, true),
-    bandOf(line) {
-      if (line === '; Base') return 1;
-      const band = /^; Band (\d+):/.exec(line);
-      return band ? Number(band[1]) - 1 : undefined;
-    },
-
-    /**
-     * A view from the front left, where the wing is. The viewer's default
-     * camera height is half the footprint, which is inside a tower.
-     */
-    placeCamera(viewer) {
-      const { min, max } = viewer.parser;
-      const centre = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2];
-      const radius = Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
-      // A narrow field of view puts the camera far enough away that the near
-      // bands are not drawn much larger than the far ones.
-      viewer.camera.fov = 25;
-      viewer.camera.updateProjectionMatrix();
-      const distance = radius / Math.tan((viewer.camera.fov * Math.PI) / 360);
-      viewer.camera.up.set(0, 0, 1);
-      viewer.camera.position.set(centre[0] - 0.45 * distance, centre[1] - 0.85 * distance, centre[2] + 0.3 * distance);
-      viewer.cameraControl.target.set(...centre);
-      viewer.cameraControl.update();
-      viewer.draw();
-    },
+    bandOf: PAApp.towerBandOf,
+    placeCamera: PAApp.sideView,
 
     build(app) {
       app.byId('best').addEventListener('input', app.refresh);
@@ -109,7 +64,8 @@
       renderUse(app);
       if (!app.ok) return;
       const plan = T.plan(app.values);
-      renderBands(app, plan);
+      const best = bestValue();
+      app.showBands(plan.bands.map((band) => ({ ...band, value: `${band.temp} °C`, best: band.temp === best })));
       renderStats(app, plan);
     },
   });

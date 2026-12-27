@@ -128,7 +128,7 @@
 
     /** Marlin 1.1.8 uses a different scale, so a sweep does not carry across. */
     adjust(all, before, changes) {
-      if ((before.firmware === 'marlin1_1_8') !== (all.firmware === 'marlin1_1_8')) {
+      if ('firmware' in all && (before.firmware === 'marlin1_1_8') !== (all.firmware === 'marlin1_1_8')) {
         const { label, ...sweep } = S.sweepPresets(all.firmware)[0];
         Object.assign(all, sweep, changes);
       }

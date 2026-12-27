@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Retraction tower</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="vendor/gcode-viewer.js"></script>
+  <script defer src="js/generator.js"></script>
+  <script defer src="js/settings.js"></script>
+  <script defer src="js/printjob.js"></script>
+  <script defer src="js/retract.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="js/ret-page.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <nav class="tools" aria-label="Calibration tools">
+      <a href="index.html">Pressure advance</a>
+      <a href="temperature.html">Temperature</a>
+      <a href="retraction.html" aria-current="page">Retraction</a>
+    </nav>
+    <h1>Retraction tower</h1>
+    <p>
+      Prints two posts with a gap between them, in bands that each use a different retraction value.
+      You pick the band with the fewest strings across the gap.
+    </p>
+  </header>
+
+  <main class="layout">
+    <div class="steps">
+      <section class="step" aria-labelledby="h-setup">
+        <h2 id="h-setup"><span class="step-n">1</span>Set up the test</h2>
+        <div id="groups"></div>
+        <p class="step-actions">
+          <span id="changed-total"></span>
+          <button type="button" id="reset-all" class="quiet">Reset everything to defaults</button>
+        </p>
+      </section>
+
+      <section class="step" aria-labelledby="h-print">
+        <h2 id="h-print"><span class="step-n">2</span>Print it</h2>
+        <ul class="plain">
+          <li>Change one setting per print. If two change together you cannot tell which one made the difference.</li>
+          <li>Dry the filament first if it may be damp. Wet filament strings at any retraction setting.</li>
+          <li>Read the start g-code preview in step 1. The file heats, homes and runs whatever is shown there.</li>
+          <li>Download the file and print it like any sliced file.</li>
+        </ul>
+        <p class="note">
+          Run it for a new filament type or brand, and after changing the hotend or extruder.
+          Temperature and retraction affect each other, so you may need to go back and forth between the two.
+          Pressure advance reduces the retraction needed, so check retraction again after tuning it.
+        </p>
+      </section>
+
+      <section class="step" aria-labelledby="h-read">
+        <h2 id="h-read"><span class="step-n">3</span>Read the tower</h2>
+        <p>
+          Look through the gap between the posts with a light behind it. A rib around both posts marks where each band starts,
+          and the diagram beside the preview gives the value and height of every band.
+        </p>
+        <div class="compare">
+          <div>
+            <h3>Too little</h3>
+            <p>Threads or wisps cross the gap, and blobs sit where the nozzle arrives at a post.</p>
+          </div>
+          <div>
+            <h3>Too much</h3>
+            <p>Gaps or thin lines where a wall starts after a travel. A very long retraction can also pull molten plastic into the cold part of the hotend and jam it.</p>
+          </div>
+        </div>
+        <ul class="plain">
+          <li>Pick the lowest distance at which the strings stop. More than that adds wear and risk for no gain.</li>
+          <li>If every band strings alike, the cause is probably elsewhere: temperature too high, damp filament, or slow travel.</li>
+          <li>Then repeat with distance fixed at your pick and test retract speed, if strings remain.</li>
+        </ul>
+        <p class="note">
+          The order of tests and the link between temperature and retraction follow
+          <a href="https://teachingtechyt.github.io/calibration.html#retraction">Teaching Tech's retraction tuning guide</a>,
+          which also has a video on reading a tower. This tower's shape differs from the one shown there.
+          This file slows walls for the minimum layer time and does no wipe or coast; your slicer may do either.
+        </p>
+
+        <div class="refine">
+          <label for="best">Best band on your print</label>
+          <div class="control"><input type="number" id="best" step="0.1" min="0" inputmode="decimal"><span class="unit" id="best-unit"></span></div>
+        </div>
+      </section>
+
+      <section class="step" aria-labelledby="h-save">
+        <h2 id="h-save"><span class="step-n">4</span>Use the value</h2>
+        <div class="refine">
+          <p class="help" id="use-help"></p>
+          <button type="button" id="use-value"></button>
+        </div>
+      </section>
+    </div>
+
+    <aside class="result" aria-label="The generated file">
+      <div class="viewer" id="viewer"></div>
+      <p class="viewer-note">Drag to turn, scroll to zoom. Line widths are approximate.</p>
+      <div id="strip" class="strip"></div>
+      <dl id="stats" class="stats"></dl>
+      <ul id="messages" class="messages" aria-live="polite"></ul>
+      <div class="file">
+        <label for="filename">File name</label>
+        <div class="control"><textarea id="filename" rows="2" spellcheck="false" autocomplete="off"></textarea><span class="unit">.gcode</span></div>
+        <p class="help" id="filename-help"></p>
+      </div>
+      <button type="button" id="download" class="primary">Download g-code</button>
+    </aside>
+  </main>
+
+  <footer class="colophon">
+    <p>
+      The tower is generated by this tool. The idea of a form that writes a retraction tower follows
+      <a href="https://teachingtechyt.github.io/calibration.html#retraction">Teaching Tech's calibration site</a>.
+      Start g-code handling comes from
+      <a href="https://ellis3dp.com/Pressure_Linear_Advance_Tool/">Ellis' Pressure Advance / Linear Advance Calibration Tool</a>.
+      3D preview by <a href="https://github.com/aligator/gcode-viewer">gcode-viewer</a>. Licensed GPL-3.0.
+    </p>
+  </footer>
+</body>
+</html>

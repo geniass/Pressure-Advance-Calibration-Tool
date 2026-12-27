@@ -202,8 +202,8 @@ const PAApp = (function () {
       const before = { ...values };
       const all = { ...changes };
 
+      tool.adjust?.(all, before, changes);
       if ('firmware' in all && all.firmware !== before.firmware) {
-        tool.adjust?.(all, before, changes);
         // Unedited g-code boxes show the firmware default, which just changed.
         all.start_gcode ??= before.start_gcode;
         all.end_gcode ??= before.end_gcode;
@@ -255,6 +255,29 @@ const PAApp = (function () {
             ? 'Time assumes the head stops at every corner. Heating and homing are not included.'
             : 'Time is at the commanded speeds with instant acceleration, so the real print takes longer. Heating and homing are not included.'
         )
+      );
+    }
+
+    /**
+     * A tower drawn as a stack beside the preview, top band first, as it
+     * stands on the bed. `bands` are { value, from, to, best }, bottom first.
+     */
+    function showBands(bands) {
+      const rows = bands
+        .map((band, k) =>
+          el(
+            'li',
+            { className: `band band-${k % 2}${band.best ? ' best' : ''}` },
+            el('span', { className: 'band-n' }, `Band ${k + 1}`),
+            el('strong', {}, band.value),
+            el('span', { className: 'band-z' }, `${fmt(band.from)} to ${fmt(band.to)} mm`)
+          )
+        )
+        .reverse();
+      byId('strip').replaceChildren(
+        el('p', { className: 'help' }, 'Top of the tower'),
+        el('ol', { className: 'bands', reversed: true }, ...rows),
+        el('p', { className: 'help' }, 'Bed. Heights are measured from it.')
       );
     }
 
@@ -327,7 +350,7 @@ const PAApp = (function () {
       return f.unit ? `${d}${f.unit.startsWith('%') ? '%' : ' ' + f.unit}` : String(d);
     }
 
-    const app = { values, fields, groups, set, refresh, showStats, el, byId, fmt, duration, ok: false, gcode: '' };
+    const app = { values, fields, groups, set, refresh, showStats, showBands, el, byId, fmt, duration, ok: false, gcode: '' };
 
     function refresh() {
       // An emptied field that is now hidden cannot be corrected by the user.
@@ -452,7 +475,34 @@ const PAApp = (function () {
     }
   }
 
-  return { start, share, initialValues };
+  /**
+   * A `placeCamera` for tall prints: a view from the front left. The viewer's
+   * default camera height is half the footprint, which is inside a tower.
+   */
+  function sideView(viewer) {
+    const { min, max } = viewer.parser;
+    const centre = [(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2];
+    const radius = Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
+    // A narrow field of view puts the camera far enough away that the near
+    // bands are not drawn much larger than the far ones.
+    viewer.camera.fov = 25;
+    viewer.camera.updateProjectionMatrix();
+    const distance = radius / Math.tan((viewer.camera.fov * Math.PI) / 360);
+    viewer.camera.up.set(0, 0, 1);
+    viewer.camera.position.set(centre[0] - 0.45 * distance, centre[1] - 0.85 * distance, centre[2] + 0.3 * distance);
+    viewer.cameraControl.target.set(...centre);
+    viewer.cameraControl.update();
+    viewer.draw();
+  }
+
+  /** A `bandOf` for g-code that marks its parts with `; Base` and `; Band N:` comment lines. */
+  function towerBandOf(line) {
+    if (line === '; Base') return 1;
+    const band = /^; Band (\d+):/.exec(line);
+    return band ? Number(band[1]) - 1 : undefined;
+  }
+
+  return { start, share, initialValues, sideView, towerBandOf };
 })();
 
 if (typeof module !== 'undefined') {
