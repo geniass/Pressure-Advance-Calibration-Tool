@@ -80,6 +80,32 @@ figure {
   padding-bottom: 1.5rem;
 }
 
+.tools {
+  display: flex;
+  gap: 1.5rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tools a {
+  padding: 0.4rem 0;
+  /* Overlaps the nav's rule so the current page's marker replaces it. */
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--graphite);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tools a:hover {
+  color: var(--ink);
+}
+
+.tools a[aria-current="page"] {
+  border-bottom-color: var(--cobalt);
+  color: var(--ink);
+}
+
 .masthead h1 {
   font-size: 1.75rem;
   font-weight: 600;
@@ -515,6 +541,9 @@ button:disabled {
   position: sticky;
   top: 1rem;
   display: grid;
+  /* Without this a panel taller than `max-height` shrinks the preview,
+     whose `aspect-ratio` box has no minimum height, instead of scrolling. */
+  grid-auto-rows: max-content;
   gap: 0.75rem;
   padding: 1rem;
   background: var(--sheet);
@@ -579,6 +608,45 @@ button:disabled {
   fill: var(--amber);
   stroke: none;
   font-weight: 700;
+}
+
+.bands {
+  display: grid;
+  gap: 2px;
+  margin: 0.3rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.band {
+  display: grid;
+  grid-template-columns: 4.5rem 4.5rem 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.25rem 0.6rem;
+  /* The stripe repeats the colour the band has in the 3D preview. */
+  border-left: 0.5rem solid var(--preview-pattern);
+  background: var(--sheet);
+  font-size: 0.875rem;
+}
+
+.band-1 {
+  border-left-color: var(--preview-anchor);
+}
+
+.band-n,
+.band-z {
+  color: var(--graphite);
+}
+
+.band-z {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.band.best {
+  outline: 2px solid var(--amber);
+  background: var(--amber-wash);
 }
 
 .stats {

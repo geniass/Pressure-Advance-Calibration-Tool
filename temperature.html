@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Temperature tower</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="vendor/gcode-viewer.js"></script>
+  <script defer src="js/generator.js"></script>
+  <script defer src="js/settings.js"></script>
+  <script defer src="js/tower.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="js/temp-page.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <nav class="tools" aria-label="Calibration tools">
+      <a href="index.html">Pressure advance</a>
+      <a href="temperature.html" aria-current="page">Temperature</a>
+    </nav>
+    <h1>Temperature tower</h1>
+    <p>
+      Prints a tower in bands, each at a different nozzle temperature.
+      You pick the band that printed best and use its temperature.
+    </p>
+  </header>
+
+  <main class="layout">
+    <div class="steps">
+      <section class="step" aria-labelledby="h-setup">
+        <h2 id="h-setup"><span class="step-n">1</span>Set up the test</h2>
+        <div id="groups"></div>
+        <p class="step-actions">
+          <span id="changed-total"></span>
+          <button type="button" id="reset-all" class="quiet">Reset everything to defaults</button>
+        </p>
+      </section>
+
+      <section class="step" aria-labelledby="h-print">
+        <h2 id="h-print"><span class="step-n">2</span>Print it</h2>
+        <ul class="plain">
+          <li>Keep every band inside the range your hotend and your firmware allow. The firmware stops the print if a band is outside its limits.</li>
+          <li>Read the start g-code preview in step 1. The file heats to the bottom band's temperature, homes and runs whatever is shown there.</li>
+          <li>Download the file and print it like any sliced file.</li>
+          <li>Only the nozzle temperature changes. The bed stays at one temperature for the whole print.</li>
+        </ul>
+        <p class="note">
+          Run it for a new filament type or brand, and after changing the hotend.
+          Temperature and retraction affect each other, so you may need to go back and forth between the two.
+        </p>
+      </section>
+
+      <section class="step" aria-labelledby="h-read">
+        <h2 id="h-read"><span class="step-n">3</span>Read the tower</h2>
+        <p>
+          Each band tests the same four things. Compare them band by band and pick the band where all four are acceptable.
+          The diagram beside the preview gives the temperature and height of every band.
+        </p>
+        <ul class="plain">
+          <li><strong>The gap between the columns.</strong> The nozzle crosses it once per layer. Threads left across it are stringing.</li>
+          <li><strong>The wing.</strong> It leans out at 30°, then 45°, then 60° from vertical. Look underneath for sagging or curled lines.</li>
+          <li><strong>The bridge.</strong> The first layer of each floor spans the gap with nothing under it. Look underneath for drooping lines.</li>
+          <li><strong>Layer bonding.</strong> Bend the wing of each band until it breaks. A band that splits cleanly between layers bonded poorly.</li>
+        </ul>
+        <div class="compare">
+          <div>
+            <h3>Too hot</h3>
+            <p>More strings across the gap. The bridge droops and the wing sags or curls. Surfaces are glossier and fine detail softens.</p>
+          </div>
+          <div>
+            <h3>Too cold</h3>
+            <p>Layers split apart easily. Surfaces are duller, and walls may show gaps or thin lines where the extruder could not keep up.</p>
+          </div>
+        </div>
+        <ul class="plain">
+          <li>Between two bands that look alike, the hotter one usually bonds its layers better.</li>
+          <li>If every band strings, tune retraction and print the tower again.</li>
+        </ul>
+        <p class="note">
+          The hot and cold signs follow the rule of thumb in
+          <a href="https://teachingtechyt.github.io/calibration.html#temp">Teaching Tech's temperature tuning guide</a>,
+          which also has a video on reading a tower. This tower's shape differs from the one shown there.
+        </p>
+
+        <div class="refine">
+          <label for="best">Best band on your print</label>
+          <div class="control"><input type="number" id="best" step="1" min="0" inputmode="decimal"><span class="unit">°C</span></div>
+        </div>
+      </section>
+
+      <section class="step" aria-labelledby="h-save">
+        <h2 id="h-save"><span class="step-n">4</span>Use the temperature</h2>
+        <div class="refine">
+          <p class="help" id="use-help"></p>
+          <button type="button" id="use-in-pa"></button>
+          <p class="help">Tune pressure advance after temperature: a large temperature change shifts the best pressure advance value.</p>
+        </div>
+      </section>
+    </div>
+
+    <aside class="result" aria-label="The generated file">
+      <div class="viewer" id="viewer"></div>
+      <p class="viewer-note">Drag to turn, scroll to zoom. Line widths are approximate.</p>
+      <div id="strip" class="strip"></div>
+      <dl id="stats" class="stats"></dl>
+      <ul id="messages" class="messages" aria-live="polite"></ul>
+      <div class="file">
+        <label for="filename">File name</label>
+        <div class="control"><textarea id="filename" rows="2" spellcheck="false" autocomplete="off"></textarea><span class="unit">.gcode</span></div>
+        <p class="help" id="filename-help"></p>
+      </div>
+      <button type="button" id="download" class="primary">Download g-code</button>
+    </aside>
+  </main>
+
+  <footer class="colophon">
+    <p>
+      The tower is generated by this tool. The idea of a form that writes a temperature tower follows
+      <a href="https://teachingtechyt.github.io/calibration.html#temp">Teaching Tech's calibration site</a>.
+      Start g-code handling comes from
+      <a href="https://ellis3dp.com/Pressure_Linear_Advance_Tool/">Ellis' Pressure Advance / Linear Advance Calibration Tool</a>.
+      3D preview by <a href="https://github.com/aligator/gcode-viewer">gcode-viewer</a>. Licensed GPL-3.0.
+    </p>
+  </footer>
+</body>
+</html>
