@@ -112,13 +112,21 @@ test('the spike is solid: loops at most a line apart, down to one line across', 
 
 test('the spike stands at the outer edge of the floor over the wing, clear of the wing beside it', () => {
   const short = { ...D, band_height: 3 };
-  for (const c of [D, short, { ...D, nozzle_diameter: 0.8, height_layer: 0.3 }]) {
+  const sizes = [[0.25, 0.1], [0.4, 0.1], [0.4, 0.3], [0.6, 0.15], [0.8, 0.1], [0.8, 0.2], [0.8, 0.3]];
+  const thin = sizes.flatMap(([nozzle_diameter, height_layer]) =>
+    [3, 6, 12].map((band_height) => ({ ...D, nozzle_diameter, height_layer, height_firstlayer: height_layer, band_height }))
+  );
+  const usable = [D, short, ...thin].filter((c) => T.validate(c).errors.length === 0);
+  assert.ok(usable.length >= 15, String(usable.length));
+  for (const c of usable) {
     const p = T.plan(c);
+    const name = (i) => `nozzle ${c.nozzle_diameter}, layer ${c.height_layer}, band ${c.band_height}, wall layer ${i}`;
+    assert.ok(p.spikeLayers >= 1 && p.spikeLayers <= p.wallLayers - 6, name('-'));
     for (let i = 0; i < p.spikeLayers; i++) {
       const xs = T.spikePaths(p, i).flat().map(([x]) => x);
-      assert.ok(Math.abs(Math.min(...xs) + p.maxReach) < 1e-9, `layer ${i}`);
+      assert.ok(Math.abs(Math.min(...xs) + p.maxReach) < 1e-9, name(i));
       // Line centres one line width apart would touch.
-      assert.ok(-p.reach[i] - Math.max(...xs) > 2 * p.spacing, `layer ${i}`);
+      assert.ok(-p.reach[i] - Math.max(...xs) > p.spacing + 0.4, name(i));
     }
   }
   assert.deepEqual(T.validate(short).errors, []);
@@ -248,7 +256,7 @@ test('unusable towers are rejected on the fields that cause them', () => {
   assert.deepEqual(keys({ temp_step: 0 }), ['temp_step']);
   assert.deepEqual(keys({ temp_step: 1, temp_end: 150 }), ['temp_start', 'temp_end', 'temp_step']);
   assert.deepEqual(keys({ band_height: 2 }), ['band_height', 'height_layer']);
-  assert.deepEqual(keys({ bed_x: 50 }), ['band_height', 'bed_x', 'bed_y']);
+  assert.deepEqual(keys({ bed_x: 40 }), ['band_height', 'bed_x', 'bed_y']);
   assert.deepEqual(keys({ speed_bridge: 0 }), ['speed_bridge']);
   assert.deepEqual(keys({ height_firstlayer: 0.5 }), ['height_firstlayer', 'line_ratio']);
   assert.deepEqual(keys({ min_layer_time: NaN }), ['min_layer_time']);

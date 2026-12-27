@@ -77,8 +77,12 @@ test('walls print at the wall speed unless a minimum layer time is set', () => {
 });
 
 test('the gap setting moves the right post and the base with it', () => {
-  const maxX = (c) => Math.max(...lines(c).map((line) => Number(/X([-\d.]+)/.exec(line)?.[1])).filter(Number.isFinite));
-  assert.ok(Math.abs(maxX({ ret_gap: 50 }) - maxX({}) - 10) < 1e-6);
+  // The span of the walls is two posts and the gap, less a line at each side.
+  const span = (c) => {
+    const xs = lines(c).filter((line) => line.endsWith('; Wall')).map((line) => Number(/X([-\d.]+)/.exec(line)[1]));
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  assert.ok(Math.abs(span({ ret_gap: 50 }) - span({}) - 20) < 1e-6);
   assert.equal(R.plan({ ...D, ret_gap: 50 }).width - R.plan(D).width, 20);
   assert.deepEqual(R.validate({ ...D, ret_gap: 5 }).errors.map((e) => e.keys), [['ret_gap']]);
   assert.deepEqual(R.validate({ ...D, ret_gap: 400 }).errors.map((e) => e.keys[0]), ['ret_gap']);

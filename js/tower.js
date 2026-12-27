@@ -14,14 +14,15 @@ const TempTower = (function (PS, J) {
   'use strict';
 
   // Millimetres.
-  const COLUMN = 10;
+  const COLUMN = 5;
+  const DEPTH = 10;
   const GAP = 15;
   const BRIM = 3;
   const WING_START = 1.5;
   /** Overhang angles from vertical, each used for an equal share of a band's wall layers. */
   const ANGLES = [30, 45, 60];
   const SPIKE_BASE = 4;
-  /** Least distance kept between the foot of the wing and the spike's base. */
+  /** Least distance kept between the wing and the spike, at the spike's base and at its tip. */
   const SPIKE_CLEARANCE = 1;
   /** Wall layers left empty above the spike, so the wing leaning over it does not weld to its tip. */
   const SPIKE_HEADROOM = 6;
@@ -67,16 +68,20 @@ const TempTower = (function (PS, J) {
       reach.push(reach[i - 1] + h * Math.tan((angle * Math.PI) / 180));
     }
     const maxReach = reach[reach.length - 1];
+    const spacing = J.lineSpacing(c);
+    // The spike's tip is one line across at the floor's edge. It stops at the
+    // last layer where the wing is still `SPIKE_CLEARANCE` short of it.
+    let spikeLayers = wallLayers - SPIKE_HEADROOM;
+    while (spikeLayers > 1 && maxReach - reach[spikeLayers - 1] < 2 * spacing + SPIKE_CLEARANCE) spikeLayers -= 1;
 
     const min = [-maxReach - BRIM, -BRIM];
-    const max = [2 * COLUMN + GAP + BRIM, COLUMN + BRIM];
+    const max = [2 * COLUMN + GAP + BRIM, DEPTH + BRIM];
     const baseTop = c.height_firstlayer + h;
     const bandHeight = bandLayers * h;
 
     return {
-      spacing: J.lineSpacing(c),
+      spacing, spikeLayers,
       temps, bandLayers, wallLayers, reach, maxReach, min, max,
-      spikeLayers: wallLayers - SPIKE_HEADROOM,
       width: max[0] - min[0],
       depth: max[1] - min[1],
       height: baseTop + temps.length * bandHeight,
@@ -98,11 +103,11 @@ const TempTower = (function (PS, J) {
     // The wing starts `WING_START` out from the column, so a short band's
     // floor has less room than `SPIKE_BASE` beside it.
     const base = Math.max(tip, Math.min(SPIKE_BASE, p.maxReach - WING_START - SPIKE_CLEARANCE) - s);
-    const side = base - ((base - tip) * i) / (p.spikeLayers - 1);
+    const side = base - ((base - tip) * i) / Math.max(1, p.spikeLayers - 1);
     // Its outer face is vertical, above the wall of the wing below, so the
     // taper moves its inner face away from the wing as the wing leans out.
     const cx = -p.maxReach + side / 2;
-    const cy = COLUMN / 2;
+    const cy = DEPTH / 2;
     // Evenly spaced from one line across at the centre, which leaves no hole,
     // out to `side`. Neighbours may sit up to a quarter further apart than
     // touching lines before another loop is added.
@@ -117,13 +122,13 @@ const TempTower = (function (PS, J) {
   function wallPaths(p, i) {
     const s = p.spacing;
     const d = p.reach[i];
-    const column = (x) => [J.rect(x + s, s, x + COLUMN - s, COLUMN - s), J.rect(x, 0, x + COLUMN, COLUMN)];
+    const column = (x) => [J.rect(x + s, s, x + COLUMN - s, DEPTH - s), J.rect(x, 0, x + COLUMN, DEPTH)];
     // Open paths that start and end against the left column's wall. The inner
     // one is printed first so the overhanging outer line has a neighbour to
     // stick to. The outer one starts where the inner one ends.
     const wing = [
-      [[-s / 2, s], [-d + s, s], [-d + s, COLUMN - s], [-s / 2, COLUMN - s]],
-      [[-s / 2, COLUMN], [-d, COLUMN], [-d, 0], [-s / 2, 0]],
+      [[-s / 2, s], [-d + s, s], [-d + s, DEPTH - s], [-s / 2, DEPTH - s]],
+      [[-s / 2, DEPTH], [-d, DEPTH], [-d, 0], [-s / 2, 0]],
     ];
     const spike = spikePaths(p, i);
     const right = column(COLUMN + GAP);
@@ -175,7 +180,7 @@ const TempTower = (function (PS, J) {
     job.begin(p.min);
     job.base(p.min, p.max);
 
-    const floor = [-p.maxReach, 0, 2 * COLUMN + GAP, COLUMN];
+    const floor = [-p.maxReach, 0, 2 * COLUMN + GAP, DEPTH];
     p.bands.forEach((band, k) => {
       job.out.push(`; Band ${k + 1}: ${band.temp} C`);
       for (let i = 0; i < p.wallLayers; i++) {
