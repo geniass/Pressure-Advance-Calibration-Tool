@@ -8,6 +8,7 @@
   <script defer src="vendor/gcode-viewer.js"></script>
   <script defer src="js/generator.js"></script>
   <script defer src="js/settings.js"></script>
+  <script defer src="js/printjob.js"></script>
   <script defer src="js/tower.js"></script>
   <script defer src="js/app.js"></script>
   <script defer src="js/temp-page.js"></script>
@@ -53,14 +54,15 @@
       <section class="step" aria-labelledby="h-read">
         <h2 id="h-read"><span class="step-n">3</span>Read the tower</h2>
         <p>
-          Each band tests the same four things. Compare them band by band and pick the band where all four are acceptable.
+          Each band tests the same five things. Compare them band by band and pick the band where all five are acceptable.
           The diagram beside the preview gives the temperature and height of every band.
         </p>
         <ul class="plain">
           <li><strong>The gap between the columns.</strong> The nozzle crosses it once per layer. Threads left across it are stringing.</li>
           <li><strong>The wing.</strong> It leans out at 30°, then 45°, then 60° from vertical. Look underneath for sagging or curled lines.</li>
           <li><strong>The bridge.</strong> The first layer of each floor spans the gap with nothing under it. Look underneath for drooping lines.</li>
-          <li><strong>Layer bonding.</strong> Bend the wing of each band until it breaks. A band that splits cleanly between layers bonded poorly.</li>
+          <li><strong>The spike.</strong> It stands in the gap and tapers to a point, so its layers are short and get little time to cool. A tip that is a blob was too hot for the fan to keep up.</li>
+          <li><strong>Layer bonding.</strong> Push the spike of each band sideways until it snaps. One that breaks off cleanly between layers with little force bonded poorly.</li>
         </ul>
         <div class="compare">
           <div>

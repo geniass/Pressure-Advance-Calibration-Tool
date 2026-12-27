@@ -3,45 +3,38 @@
  *
  * The tower is a stack of bands, one per temperature. Each band is two hollow
  * columns with a gap between them (stringing), a wing on one column that
- * leans out at increasing angles (overhangs), and a floor across the top
- * whose first layer spans the gap unsupported (bridging).
+ * leans out at increasing angles (overhangs), a spike in the gap that can be
+ * snapped off (layer bonding), and a floor across the top whose first layer
+ * spans the gap unsupported (bridging).
  *
  * No DOM access, so it runs under Node for tests.
  */
-const TempTower = (function (gen, PS) {
+const TempTower = (function (PS, J) {
   'use strict';
 
   // Millimetres.
-  const COLUMN = 15;
-  const GAP = 20;
+  const COLUMN = 10;
+  const GAP = 15;
   const BRIM = 3;
   const WING_START = 1.5;
   /** Overhang angles from vertical, each used for an equal share of a band's wall layers. */
   const ANGLES = [30, 45, 60];
-  const BASE_LAYERS = 2;
+  const SPIKE_BASE = 4;
+  /** Distance from the right column's wall to the spike's nearest face. */
+  const SPIKE_CLEARANCE = 1;
+  /** Wall layers left empty above the spike, so the bridge does not weld to its tip. */
+  const SPIKE_HEADROOM = 6;
   /** The first floor layer is the bridge; the rest give the next band something solid to stand on. */
   const FLOOR_LAYERS = 3;
-  const MIN_BAND_LAYERS = 12;
+  const MIN_BAND_LAYERS = 15;
   const MAX_BANDS = 20;
-  /** Walls are never slowed below this, in mm/s, to reach the minimum layer time. */
-  const MIN_SPEED = 10;
   /** Klipper `min_extrude_temp` and Marlin `EXTRUDE_MINTEMP` both default to this. */
   const COLD_EXTRUSION = 170;
   /** Degrees either side of a material's usual temperature that its preset tests. */
   const SPREAD = 15;
 
-  const SHARED = [
-    'firmware', 'material', 'label', 'filename', 'bed_temp', 'nozzle_diameter', 'speed_perimeter',
-    'acceleration_enable', 'acceleration', 'height_layer', 'line_ratio', 'fan_speed', 'ext_mult',
-    'bed_shape', 'bed_x', 'bed_y', 'origin_center', 'speed_travel', 'filament_diameter',
-    'fw_retract', 'retract_dist', 'speed_retract', 'speed_unretract', 'zhop_enable', 'zhop_height',
-    'extruder_name', 'tool_index', 'height_firstlayer', 'speed_firstlayer', 'fan_speed_firstlayer',
-    'start_gcode', 'start_gcode_no_homing', 'start_gcode_no_heating', 'end_gcode',
-  ];
-  const pick = (source, keys) => Object.fromEntries(keys.map((key) => [key, source[key]]));
-
   const DEFAULTS = Object.freeze({
-    ...pick(PS.DEFAULTS, SHARED),
+    ...J.pick(PS.DEFAULTS, J.SHARED),
     temp_start: 225,
     temp_end: 195,
     temp_step: 5,
@@ -60,31 +53,9 @@ const TempTower = (function (gen, PS) {
     return Array.from({ length: count }, (_, i) => +(c.temp_start + Math.sign(span) * i * c.temp_step).toFixed(2));
   }
 
-  const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
-
-  /** Back-and-forth lines covering a rectangle, as one continuous path. */
-  function fill(x0, y0, x1, y1, alongX, spacing) {
-    const span = alongX ? y1 - y0 : x1 - x0;
-    const count = Math.max(1, Math.round(span / spacing));
-    const points = [];
-    for (let j = 0; j <= count; j++) {
-      const across = (alongX ? y0 : x0) + (span * j) / count;
-      const ends = alongX ? [x0, x1] : [y0, y1];
-      if (j % 2) ends.reverse();
-      for (const along of ends) points.push(alongX ? [along, across] : [across, along]);
-    }
-    return points;
-  }
-
-  const pathLength = (points) =>
-    points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
-
   /** Sizes and positions that follow from the settings, without generating g-code. */
   function plan(c) {
     const h = c.height_layer;
-    const lineWidth = (c.nozzle_diameter * c.line_ratio) / 100;
-    // Centre-to-centre distance of touching lines, as Slic3r-family slicers compute it.
-    const spacing = lineWidth - h * (1 - Math.PI / 4);
     const temps = temperatures(c);
     const bandLayers = Math.round(c.band_height / h);
     const wallLayers = bandLayers - FLOOR_LAYERS;
@@ -98,27 +69,46 @@ const TempTower = (function (gen, PS) {
 
     const min = [-maxReach - BRIM, -BRIM];
     const max = [2 * COLUMN + GAP + BRIM, COLUMN + BRIM];
-    const cfg = gen.resolve(c);
-    const centre = cfg.originCenter() ? [0, 0] : [cfg.bedX() / 2, cfg.bedY() / 2];
-    const baseTop = c.height_firstlayer + (BASE_LAYERS - 1) * h;
+    const baseTop = c.height_firstlayer + h;
     const bandHeight = bandLayers * h;
 
     return {
-      lineWidth, spacing, temps, bandLayers, wallLayers, reach, maxReach, min, max,
+      spacing: J.lineSpacing(c),
+      temps, bandLayers, wallLayers, reach, maxReach, min, max,
+      spikeLayers: wallLayers - SPIKE_HEADROOM,
       width: max[0] - min[0],
       depth: max[1] - min[1],
       height: baseTop + temps.length * bandHeight,
-      offset: [centre[0] - (min[0] + max[0]) / 2, centre[1] - (min[1] + max[1]) / 2],
+      offset: J.centreOnBed(c, min, max),
       baseTop,
       bands: temps.map((temp, k) => ({ temp, from: baseTop + k * bandHeight, to: baseTop + (k + 1) * bandHeight })),
     };
+  }
+
+  /**
+   * The spike's concentric squares on wall layer `i`, outermost last. It
+   * tapers from `SPIKE_BASE` to two lines wide and is solid, so it breaks
+   * between layers and not through a wall.
+   */
+  function spikePaths(p, i) {
+    if (i >= p.spikeLayers) return [];
+    const s = p.spacing;
+    const tip = s;
+    const side = SPIKE_BASE - s - ((SPIKE_BASE - s - tip) * i) / (p.spikeLayers - 1);
+    const cx = COLUMN + GAP - SPIKE_CLEARANCE - SPIKE_BASE / 2;
+    const cy = COLUMN / 2;
+    const loops = [];
+    for (let a = side; a >= tip - 1e-9; a -= 2 * s) {
+      loops.unshift(J.rect(cx - a / 2, cy - a / 2, cx + a / 2, cy + a / 2));
+    }
+    return loops;
   }
 
   /** The paths of one wall layer, in print order. `i` counts wall layers within the band. */
   function wallPaths(p, i) {
     const s = p.spacing;
     const d = p.reach[i];
-    const column = (x) => [rect(x + s, s, x + COLUMN - s, COLUMN - s), rect(x, 0, x + COLUMN, COLUMN)];
+    const column = (x) => [J.rect(x + s, s, x + COLUMN - s, COLUMN - s), J.rect(x, 0, x + COLUMN, COLUMN)];
     // Open paths that start and end against the left column's wall. The inner
     // one is printed first so the overhanging outer line has a neighbour to
     // stick to. The outer one starts where the inner one ends.
@@ -127,17 +117,13 @@ const TempTower = (function (gen, PS) {
       [[-s / 2, COLUMN], [-d, COLUMN], [-d, 0], [-s / 2, 0]],
     ];
     const left = [...column(0), ...wing];
-    const right = column(COLUMN + GAP);
+    const right = [...spikePaths(p, i), ...column(COLUMN + GAP)];
     // Alternating the order gives one travel across the gap per layer.
     return i % 2 ? [...right, ...left] : [...left, ...right];
   }
 
   /** Wall speed in mm/s for wall layer `i`, after slowing to reach the minimum layer time. */
-  function wallSpeed(c, p, i) {
-    const length = wallPaths(p, i).reduce((sum, path) => sum + pathLength(path), 0);
-    const slowed = c.min_layer_time > 0 ? Math.max(MIN_SPEED, length / c.min_layer_time) : Infinity;
-    return Math.min(c.speed_perimeter, slowed);
-  }
+  const wallSpeed = (c, p, i) => J.slowedSpeed(c, wallPaths(p, i));
 
   // ---- g-code ----------------------------------------------------------------
 
@@ -148,38 +134,8 @@ const TempTower = (function (gen, PS) {
     return `M104 S${temp}${c.tool_index ? ` T${c.tool_index}` : ''}`;
   }
 
-  const startConfig = (c) => gen.resolve({ ...c, hotend_temp: temperatures(c)[0] });
-
   /** What an unedited start g-code box holds, and what the file runs before the tower. */
-  const startGCode = (c, replace) => startConfig(c).startGCode(replace);
-
-  function header(c, p, now) {
-    const commented = (text) => text.replace(/^/gm, ';     ');
-    const settings = Object.keys(DEFAULTS)
-      .filter((key) => !['start_gcode', 'end_gcode', 'filename'].includes(key))
-      .map((key) => `;  - ${key} = ${c[key]}`);
-    const cfg = startConfig(c);
-    return [
-      '; ### Temperature tower ###',
-      ';',
-      `; Generated: ${now.toISOString()}`,
-      ';',
-      '; Bands, bottom first:',
-      ...p.bands.map((b, k) => `;  - band ${k + 1}: ${b.temp} C, Z ${+b.from.toFixed(3)} to ${+b.to.toFixed(3)} mm`),
-      ';',
-      '; Settings:',
-      ...settings,
-      ';',
-      '; Start g-code:',
-      commented(cfg.startGCode(true)),
-      ';',
-      '; End g-code:',
-      commented(cfg.endGCode()),
-      ';',
-      '; Calculated:',
-      `;  - print size = ${+p.width.toFixed(2)} x ${+p.depth.toFixed(2)} x ${+p.height.toFixed(2)} mm`,
-    ];
-  }
+  const startGCode = (c, replace) => J.startGCode(c, temperatures(c)[0], replace);
 
   /**
    * @param {object} c a complete settings object (see DEFAULTS)
@@ -188,135 +144,47 @@ const TempTower = (function (gen, PS) {
    */
   function generate(c, now = new Date()) {
     const p = plan(c);
-    const cfg = startConfig(c);
-    const out = header(c, p, now);
     const h = c.height_layer;
-    const r3 = (n) => +n.toFixed(3);
-    const feed = (mmPerSecond) => Math.round(mmPerSecond * 60);
-    const travelFeed = feed(c.speed_travel);
-    const xy = ([x, y]) => `X${r3(x + p.offset[0])} Y${r3(y + p.offset[1])}`;
-    const filamentArea = Math.PI * (c.filament_diameter / 2) ** 2;
-    // A line's cross-section taken as a rectangle with round ends, as in the
-    // pressure advance generator.
-    const filamentPerMm = (height) =>
-      (((p.lineWidth - height) * height + Math.PI * (height / 2) ** 2) * c.ext_mult) / filamentArea;
+    const job = J.start(c, {
+      hotend: p.temps[0],
+      offset: p.offset,
+      header: [
+        '; ### Temperature tower ###',
+        ';',
+        `; Generated: ${now.toISOString()}`,
+        ';',
+        '; Bands, bottom first:',
+        ...p.bands.map((b, k) => `;  - band ${k + 1}: ${b.temp} C, Z ${+b.from.toFixed(3)} to ${+b.to.toFixed(3)} mm`),
+        ';',
+        ...J.settingsHeader(c, DEFAULTS, p.temps[0]),
+        ';',
+        '; Calculated:',
+        `;  - print size = ${+p.width.toFixed(2)} x ${+p.depth.toFixed(2)} x ${+p.height.toFixed(2)} mm`,
+      ],
+    });
 
-    let z = 0;
-    let at = null;
-    let retracted = false;
-
-    function retract() {
-      if (retracted) return;
-      retracted = true;
-      if (c.fw_retract) out.push('G10 ; Retract');
-      else if (c.retract_dist > 0) out.push(`G1 E-${c.retract_dist} F${feed(c.speed_retract)} ; Retract`);
-    }
-    function unretract() {
-      if (!retracted) return;
-      retracted = false;
-      if (c.fw_retract) out.push('G11 ; Unretract');
-      else if (c.retract_dist > 0) out.push(`G1 E${c.retract_dist} F${feed(c.speed_unretract)} ; Unretract`);
-    }
-    function travel(to) {
-      const far = Math.hypot(to[0] - at[0], to[1] - at[1]) > 2;
-      if (far) {
-        retract();
-        if (c.zhop_enable) out.push(`G0 Z${r3(z + c.zhop_height)} F${travelFeed} ; Z hop`);
-      }
-      out.push(`G0 ${xy(to)} F${travelFeed} ; Travel`);
-      if (far && c.zhop_enable) out.push(`G0 Z${r3(z)} F${travelFeed} ; Z hop return`);
-      unretract();
-      at = to;
-    }
-    function draw(points, speed, height, comment) {
-      travel(points[0]);
-      for (const to of points.slice(1)) {
-        const e = Math.hypot(to[0] - at[0], to[1] - at[1]) * filamentPerMm(height);
-        out.push(`G1 ${xy(to)} E${+e.toFixed(5)} F${feed(speed)} ; ${comment}`);
-        at = to;
-      }
-    }
-    function layer(height) {
-      z += height;
-      out.push(`G0 Z${r3(z)} F${travelFeed} ; Layer at ${r3(z)} mm`);
-    }
-    const fan = (percent) =>
-      `M106 S${Math.round(percent * 2.55)}${PS.isMarlin(c) && c.tool_index ? ` P${c.tool_index}` : ''} ; Set fan speed`;
-
-    out.push(';', '; Prepare printing', ';');
-    if (c.firmware === 'klipper' && c.extruder_name) out.push(`ACTIVATE_EXTRUDER EXTRUDER=${c.extruder_name} ; Activate extruder`);
-    if (c.firmware !== 'klipper' && c.tool_index) out.push(`T${c.tool_index} ; Activate extruder`);
-    out.push(
-      cfg.startGCode(true),
-      'G21 ; Millimeter units',
-      'G90 ; Absolute XYZ',
-      'M83 ; Relative E',
-      'G92 E0 ; Reset extruder distance',
-      ';',
-      '; Begin printing',
-      ';',
-      fan(c.fan_speed_firstlayer)
-    );
-    if (c.acceleration_enable) {
-      out.push(
-        c.firmware === 'klipper'
-          ? `SET_VELOCITY_LIMIT ACCEL=${c.acceleration} ; Set printing acceleration`
-          : `M204 P${c.acceleration} ; Set printing acceleration`
-      );
-    }
-
-    const base = [...p.min, ...p.max];
-    const s = p.spacing;
-    at = [base[0], base[1]];
-    retract();
-    out.push(`G0 Z5 F${travelFeed} ; Z raise`, `G0 ${xy(at)} F${travelFeed} ; Move to start position`);
-    layer(c.height_firstlayer);
-    unretract();
-
-    out.push('; Base');
-    draw(rect(...base), c.speed_firstlayer, c.height_firstlayer, 'Base');
-    draw(fill(base[0] + s, base[1] + s, base[2] - s, base[3] - s, true, s), c.speed_firstlayer, c.height_firstlayer, 'Base');
-    for (let i = 1; i < BASE_LAYERS; i++) {
-      layer(h);
-      if (i === 1) out.push(fan(c.fan_speed));
-      draw(fill(...base, i % 2 === 0, s), c.speed_perimeter, h, 'Base');
-    }
+    job.begin(p.min);
+    job.base(p.min, p.max);
 
     const floor = [-p.maxReach, 0, 2 * COLUMN + GAP, COLUMN];
     p.bands.forEach((band, k) => {
-      out.push(`; Band ${k + 1}: ${band.temp} C`);
+      job.out.push(`; Band ${k + 1}: ${band.temp} C`);
       for (let i = 0; i < p.wallLayers; i++) {
-        layer(h);
+        job.layer(h);
         const speed = wallSpeed(c, p, i);
-        for (const path of wallPaths(p, i)) draw(path, speed, h, 'Wall');
+        for (const path of wallPaths(p, i)) job.draw(path, speed, h, 'Wall');
       }
       for (let i = 0; i < FLOOR_LAYERS; i++) {
-        layer(h);
-        draw(fill(...floor, i % 2 === 0, s), i ? c.speed_perimeter : c.speed_bridge, h, i ? 'Floor' : 'Bridge');
+        job.layer(h);
+        job.draw(J.fill(...floor, i % 2 === 0, p.spacing), i ? c.speed_perimeter : c.speed_bridge, h, i ? 'Floor' : 'Bridge');
         // Changed after the bridge, so every feature of a band prints at its
         // own temperature and the hotend has the rest of the floor to settle.
         if (i === 0 && k + 1 < p.bands.length) {
-          out.push(`${setTemperature(c, p.bands[k + 1].temp)} ; Temperature for band ${k + 2}`);
+          job.out.push(`${setTemperature(c, p.bands[k + 1].temp)} ; Temperature for band ${k + 2}`);
         }
       }
     });
-
-    retract();
-    out.push(
-      `G0 Z${r3(z + 5)} F${travelFeed} ; Z raise`,
-      'M104 S0 ; Turn off hotend',
-      'M140 S0 ; Turn off bed',
-      'M107 ; Turn off fan',
-      ';',
-      '; End G-code',
-      ';',
-      cfg.endGCode(),
-      ';',
-      '; FINISH',
-      ';',
-      ''
-    );
-    return out.join('\n');
+    return job.end();
   }
 
   // ---- schema ----------------------------------------------------------------
@@ -355,27 +223,13 @@ const TempTower = (function (gen, PS) {
       ],
       summary: (c) => `${c.material || 'No material'}, ${c.speed_perimeter} mm/s, fan ${c.fan_speed}%, ${c.height_layer} mm layers`,
     },
-    {
-      ...PS.GROUPS.find((g) => g.id === 'printer'),
-      fields: ['firmware', ...PS.GROUPS.find((g) => g.id === 'printer').fields],
-    },
-    {
-      id: 'towerfirstlayer',
-      title: 'First layer',
-      fields: ['height_firstlayer', 'speed_firstlayer', 'fan_speed_firstlayer'],
-      summary: (c) => `${c.height_firstlayer} mm at ${c.speed_firstlayer} mm/s`,
-    },
-    {
-      ...PS.GROUPS.find((g) => g.id === 'gcode'),
-      intro:
-        'Paste the start and end g-code from your slicer. Check the preview before printing: ' +
-        'the file does exactly what it shows, then prints the tower.',
-    },
+    J.GROUPS.printer,
+    J.GROUPS.firstlayer,
+    J.GROUPS.gcode,
   ];
 
-  const F = PS.FIELDS;
   const FIELDS = {
-    ...pick(F, SHARED.filter((key) => key !== 'filename')),
+    ...J.FIELDS,
 
     temp_start: {
       label: 'Bottom band',
@@ -401,50 +255,21 @@ const TempTower = (function (gen, PS) {
       step: 1,
       help:
         `Each band has two columns with a ${GAP} mm gap between them, a wing that leans out at ` +
-        `${ANGLES.join('°, ')}° from vertical, and a bridge across the top. ` +
+        `${ANGLES.join('°, ')}° from vertical, a spike to snap off, and a bridge across the top. ` +
         'A taller band gives more wall to judge and a longer overhang, and takes longer to print.',
     },
-    min_layer_time: {
-      label: 'Minimum layer time',
-      type: 'number',
-      unit: 's',
-      step: 1,
-      help: (c) => {
-        const speed = wallSpeed(c, plan(c), 0);
-        return (
-          'The tower is small, so a layer at full speed is finished before the one below has cooled. ' +
-          'Walls are slowed until a layer takes this long, as a slicer\'s "slow down if layer time is below" setting does. ' +
-          `Never below ${MIN_SPEED} mm/s. 0 turns it off.` +
-          (Number.isFinite(speed) ? ` Walls now print at about ${Math.round(speed)} mm/s.` : '')
-        );
-      },
-    },
+    min_layer_time: J.minLayerTime((c) => wallSpeed(c, plan(c), 0)),
     speed_bridge: { label: 'Bridge speed', type: 'number', unit: 'mm/s', step: 1, help: 'For the bridge that closes each band.' },
 
-    firmware: {
-      ...F.firmware,
-      help:
-        'Decides the acceleration command and the default start and end g-code. ' +
-        'Changing firmware resets unedited start and end g-code to that firmware\'s default.',
-    },
-    material: { ...F.material, help: 'Fills in a temperature range and the settings below that the maker publishes a number for. Goes into the file name.' },
-    nozzle_diameter: { ...F.nozzle_diameter, help: '' },
-    speed_perimeter: {
-      ...F.speed_perimeter,
-      help: 'Your outer wall speed. Walls print slower than this when the minimum layer time requires it.',
-    },
-    acceleration_enable: { ...F.acceleration_enable, help: 'Turn on if your slicer controls acceleration. When off, the printer uses its maximum.' },
-    height_layer: { ...F.height_layer, help: (c) => `The layer height you normally print at. ${PS.ofNozzle(c.height_layer, c)}` },
-    bed_x: { ...F.bed_x, help: 'The tower is centred on the bed.' },
+    material: { ...J.FIELDS.material, help: 'Fills in a temperature range and the settings below that the maker publishes a number for. Goes into the file name.' },
     extruder_name: {
-      ...F.extruder_name,
+      ...J.FIELDS.extruder_name,
       help:
         'For printers with several toolheads. The config section name, such as extruder1. Case sensitive. ' +
         'Adds ACTIVATE_EXTRUDER, and sets band temperatures with SET_HEATER_TEMPERATURE for that heater.',
     },
-    speed_firstlayer: { ...F.speed_firstlayer, help: '' },
     start_gcode: {
-      ...F.start_gcode,
+      ...J.FIELDS.start_gcode,
       help:
         'Slicer temperature variables from PrusaSlicer, SuperSlicer, OrcaSlicer and Cura are replaced with the ' +
         'bottom band\'s temperature and the bed temperature, as are [HOTEND_TEMP], [BED_TEMP], [EXTRUDER_NAME] and [TOOL_INDEX]. ' +
@@ -477,17 +302,8 @@ const TempTower = (function (gen, PS) {
       error(range, `That is ${Math.round(steps) + 1} bands. Use at most ${MAX_BANDS}: a larger step or a narrower range.`);
     }
 
-    const lineWidth = (c.nozzle_diameter * c.line_ratio) / 100;
-    if (c.height_firstlayer >= lineWidth) {
-      error(['height_firstlayer', 'line_ratio'], `First layer height (${c.height_firstlayer} mm) must be less than the line width (${+lineWidth.toFixed(3)} mm).`);
-    }
+    J.checkTower(c, errors, MIN_BAND_LAYERS);
     if (c.speed_bridge === 0) error(['speed_bridge'], 'Bridge speed must be more than 0.');
-    if (c.height_layer > 0 && Math.round(c.band_height / c.height_layer) < MIN_BAND_LAYERS) {
-      error(
-        ['band_height', 'height_layer'],
-        `A band needs at least ${MIN_BAND_LAYERS} layers, which is ${+(MIN_BAND_LAYERS * c.height_layer).toFixed(2)} mm at this layer height.`
-      );
-    }
     if (errors.length) return { errors, warnings };
 
     const p = plan(c);
@@ -509,11 +325,10 @@ const TempTower = (function (gen, PS) {
 
   /** File name built from the settings that change the result. */
   function fileName(c) {
-    const clean = (text) => String(text).trim().replace(/[^A-Za-z0-9.+-]+/g, '-').replace(/^-+|-+$/g, '');
     return [
       'TEMP',
-      clean(c.material),
-      clean(c.label),
+      J.cleanName(c.material),
+      J.cleanName(c.label),
       `${c.temp_start}-${c.temp_end}x${c.temp_step}C`,
       `${c.speed_perimeter}mms`,
       `fan${c.fan_speed}`,
@@ -526,11 +341,11 @@ const TempTower = (function (gen, PS) {
   return {
     DEFAULTS, MATERIALS, GROUPS, FIELDS,
     fieldVisible, labelOf, validate, fileName, estimate: PS.estimate,
-    generate, plan, temperatures, wallSpeed, startGCode, endGCodeDefault: (c) => gen.END_GCODES[c.firmware],
+    generate, plan, temperatures, wallSpeed, spikePaths, startGCode, endGCodeDefault: J.endGCodeDefault,
   };
 })(
-  typeof PAGenerator !== 'undefined' ? PAGenerator : require('./generator.js'),
-  typeof PASettings !== 'undefined' ? PASettings : require('./settings.js')
+  typeof PASettings !== 'undefined' ? PASettings : require('./settings.js'),
+  typeof PrintJob !== 'undefined' ? PrintJob : require('./printjob.js')
 );
 
 if (typeof module !== 'undefined') {

@@ -87,6 +87,29 @@ test('the wing leans out by the tangent of 30, 45 and 60 degrees, a third of a b
   }
 });
 
+test('the spike tapers to two lines wide and stops below the bridge', () => {
+  const p = T.plan(D);
+  const outerSide = (i) => {
+    const xs = T.spikePaths(p, i).at(-1).map(([x]) => x);
+    return Math.max(...xs) - Math.min(...xs) + p.spacing;
+  };
+  assert.ok(Math.abs(outerSide(0) - 4) < 1e-9);
+  assert.ok(Math.abs(outerSide(p.spikeLayers - 1) - 2 * p.spacing) < 1e-9);
+  for (let i = 1; i < p.spikeLayers; i++) assert.ok(outerSide(i) < outerSide(i - 1));
+  assert.equal(p.spikeLayers, p.wallLayers - 6);
+  assert.deepEqual(T.spikePaths(p, p.spikeLayers), []);
+  // Solid at the base: loops one line apart down to the middle.
+  assert.equal(T.spikePaths(p, 0).length, 4);
+});
+
+test('the spike stands in the gap, clear of both columns', () => {
+  const p = T.plan(D);
+  const xs = T.spikePaths(p, 0).flat().map(([x]) => x);
+  const half = p.spacing / 2;
+  assert.ok(Math.min(...xs) - half > 10 + half);
+  assert.ok(Math.abs(25 - half - (Math.max(...xs) + half) - 1) < 0.25);
+});
+
 test('a tool index reaches the RepRapFirmware temperature command', () => {
   assert.match(temperatureCommands(T.generate({ ...D, firmware: 'rrf3', tool_index: 1 }))[0], /^M104 S220 T1 /);
 });
@@ -144,7 +167,7 @@ test('a retraction distance of 0 writes no retraction moves', () => {
 
 test('the travel across the gap is retracted on every wall layer', () => {
   const all = moves(T.generate(D));
-  const crossings = all.filter((m) => m.comment === 'Travel' && m.length >= 20);
+  const crossings = all.filter((m) => m.comment === 'Travel' && m.length >= 10);
   const p = T.plan(D);
   assert.ok(crossings.length >= p.wallLayers * p.bands.length, String(crossings.length));
   assert.deepEqual(crossings.filter((m) => !m.retracted), []);
@@ -200,7 +223,7 @@ test('unusable towers are rejected on the fields that cause them', () => {
   assert.deepEqual(keys({ temp_step: 0 }), ['temp_step']);
   assert.deepEqual(keys({ temp_step: 1, temp_end: 150 }), ['temp_start', 'temp_end', 'temp_step']);
   assert.deepEqual(keys({ band_height: 2 }), ['band_height', 'height_layer']);
-  assert.deepEqual(keys({ bed_x: 60 }), ['band_height', 'bed_x', 'bed_y']);
+  assert.deepEqual(keys({ bed_x: 50 }), ['band_height', 'bed_x', 'bed_y']);
   assert.deepEqual(keys({ speed_bridge: 0 }), ['speed_bridge']);
   assert.deepEqual(keys({ height_firstlayer: 0.5 }), ['height_firstlayer', 'line_ratio']);
   assert.deepEqual(keys({ min_layer_time: NaN }), ['min_layer_time']);
