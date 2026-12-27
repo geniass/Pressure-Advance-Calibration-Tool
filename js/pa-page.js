@@ -119,6 +119,7 @@
   PAApp.start({
     id: 'pa',
     settings: S,
+    presetOwn: ['hotend_temp'],
     generate: (values) => G.generate(values),
     gcodeDefault: (key, values) =>
       key === 'start_gcode' ? G.resolve({ ...values, start_gcode: '' }).startGCode() : G.END_GCODES[values.firmware],

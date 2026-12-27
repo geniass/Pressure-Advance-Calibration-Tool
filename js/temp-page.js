@@ -66,6 +66,7 @@
     id: 'temp',
     settings: T,
     own: ['filename'],
+    presetOwn: ['temp_start', 'temp_end', 'temp_step'],
     generate: (values) => T.generate(values),
     gcodeDefault: (key, values) =>
       key === 'start_gcode' ? T.startGCode({ ...values, start_gcode: '' }) : T.endGCodeDefault(values),

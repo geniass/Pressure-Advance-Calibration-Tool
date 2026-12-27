@@ -7,6 +7,7 @@
  *   id            key for what is stored per tool
  *   settings      { DEFAULTS, GROUPS, FIELDS, MATERIALS, fieldVisible, labelOf, validate, fileName }
  *   own           setting names stored per tool; every other setting is shared between tools
+ *   presetOwn     the settings in this tool's material presets that no other tool's presets set
  *   generate      (values) => the g-code file
  *   gcodeDefault  (key, values) => what an unedited start or end g-code box holds
  *   startPreview  (values) => the start g-code as the file will run it
@@ -46,43 +47,54 @@ const PAApp = (function () {
     }
   }
 
-  function start(tool) {
+  const storedAs = (tool, key) => ((tool.own || []).includes(key) ? `${tool.id}_${key}` : key);
+
+  /**
+   * The changes that move the settings from one material's preset to another's.
+   * @param {string[]} [only] limit the changes to these settings
+   */
+  function presetChanges(S, from, to, only) {
+    if (from === to || !S.MATERIALS[to]) return {};
+    // Undo what the previous material set, so its values do not carry over
+    // into a material whose preset leaves them alone.
+    const undo = Object.keys(S.MATERIALS[from]?.set || {}).map((k) => [k, S.DEFAULTS[k]]);
+    const all = { ...Object.fromEntries(undo), ...S.MATERIALS[to].set };
+    return only ? Object.fromEntries(Object.entries(all).filter(([key]) => only.includes(key))) : all;
+  }
+
+  /** The settings a page starts with, from what is stored. */
+  function initialValues(saved, tool) {
     const S = tool.settings;
-    const storedAs = (key) => ((tool.own || []).includes(key) ? `${tool.id}_${key}` : key);
-
-    // ---- state -------------------------------------------------------------
-
-    const saved = readStore();
     const values = { ...S.DEFAULTS };
     for (const key of Object.keys(values)) {
-      const stored = (saved.values || {})[storedAs(key)];
+      const stored = (saved.values || {})[storedAs(tool, key)];
       const choices = S.FIELDS[key]?.options;
       const offered = !choices || choices.some((o) => String(o.value) === String(stored));
       if (typeof stored === typeof values[key] && offered) values[key] = stored;
     }
+    // The material is shared between tools, and the tool where it was chosen
+    // applied the settings both presets have. What is left for this tool is
+    // the part of its preset that no other tool sets. Stores written before
+    // tools existed have no record; the pressure advance tool wrote those
+    // with its preset applied.
+    const applied = (saved.applied || {})[tool.id] ?? (tool.id === 'pa' ? values.material : '');
+    return Object.assign(values, presetChanges(S, applied, values.material, tool.presetOwn));
+  }
+
+  function start(tool) {
+    const S = tool.settings;
+
+    // ---- state -------------------------------------------------------------
+
+    const saved = readStore();
+    const values = initialValues(saved, tool);
     const open = saved.open || {};
     let gcode = '';
-
-    /** The changes that move the settings from one material's preset to another's. */
-    function presetChanges(from, to) {
-      if (!S.MATERIALS[to]) return {};
-      // Undo what the previous material set, so its values do not carry over
-      // into a material whose preset leaves them alone.
-      const undo = Object.keys(S.MATERIALS[from]?.set || {}).map((k) => [k, S.DEFAULTS[k]]);
-      return { ...Object.fromEntries(undo), ...S.MATERIALS[to].set };
-    }
-
-    // The material is shared between tools but each tool's preset sets
-    // different settings, so a material chosen in another tool has not been
-    // applied here yet. Stores written before tools existed have no record;
-    // those were written by the pressure advance tool with its preset applied.
-    const applied = (saved.applied || {})[tool.id] ?? (tool.id === 'pa' ? values.material : '');
-    Object.assign(values, presetChanges(applied, values.material));
 
     function save() {
       const latest = readStore();
       const all = { ...latest.values };
-      for (const key of Object.keys(values)) all[storedAs(key)] = values[key];
+      for (const key of Object.keys(values)) all[storedAs(tool, key)] = values[key];
       try {
         localStorage.setItem(STORE, JSON.stringify({
           values: all,
@@ -196,9 +208,7 @@ const PAApp = (function () {
         all.start_gcode ??= before.start_gcode;
         all.end_gcode ??= before.end_gcode;
       }
-      if ('material' in all && all.material !== before.material) {
-        Object.assign(all, presetChanges(before.material, all.material), changes);
-      }
+      if ('material' in all) Object.assign(all, presetChanges(S, before.material, all.material), changes);
 
       Object.assign(values, all);
       Object.keys(all).forEach((key) => key !== typedIn && fields[key] && write(key));
@@ -413,7 +423,7 @@ const PAApp = (function () {
     });
     byId('filename').addEventListener('blur', renderFileName);
     byId('reset-all').addEventListener('click', () => {
-      if (confirm('Reset every setting on this page, including start and end g-code, to its default?')) set({ ...S.DEFAULTS });
+      if (confirm('Reset every setting on this page, including start and end g-code, to its default? Settings the other page also has are reset there too.')) set({ ...S.DEFAULTS });
     });
     byId('download').addEventListener('click', () => {
       const link = el('a', {
@@ -424,6 +434,9 @@ const PAApp = (function () {
       URL.revokeObjectURL(link.href);
     });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderPreview);
+    // A page restored from the back/forward cache still holds the settings
+    // it had before the other page changed them, and would save them back.
+    addEventListener('pageshow', (event) => event.persisted && location.reload());
 
     tool.build(app);
     refresh();
@@ -439,5 +452,9 @@ const PAApp = (function () {
     }
   }
 
-  return { start, share };
+  return { start, share, initialValues };
 })();
+
+if (typeof module !== 'undefined') {
+  module.exports = PAApp;
+}

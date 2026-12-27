@@ -121,10 +121,10 @@ const TempTower = (function (gen, PS) {
     const column = (x) => [rect(x + s, s, x + COLUMN - s, COLUMN - s), rect(x, 0, x + COLUMN, COLUMN)];
     // Open paths that start and end against the left column's wall. The inner
     // one is printed first so the overhanging outer line has a neighbour to
-    // stick to.
+    // stick to. The outer one starts where the inner one ends.
     const wing = [
       [[-s / 2, s], [-d + s, s], [-d + s, COLUMN - s], [-s / 2, COLUMN - s]],
-      [[-s / 2, 0], [-d, 0], [-d, COLUMN], [-s / 2, COLUMN]],
+      [[-s / 2, COLUMN], [-d, COLUMN], [-d, 0], [-s / 2, 0]],
     ];
     const left = [...column(0), ...wing];
     const right = column(COLUMN + GAP);

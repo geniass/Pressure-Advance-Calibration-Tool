@@ -70,9 +70,25 @@ test('a band changes temperature after its bridge and before the next band\'s wa
   const change = lines.findIndex((line) => line.startsWith('M104 S220'));
   const before = lines.slice(0, change);
   const after = lines.slice(change);
+  const nextBand = after.findIndex((line) => line.startsWith('; Band 2'));
   assert.ok(before.some((line) => line.endsWith('; Bridge')));
   assert.ok(!before.some((line) => line.startsWith('; Band 2')));
-  assert.ok(after.findIndex((line) => line.endsWith('; Floor')) < after.findIndex((line) => line.startsWith('; Band 2')));
+  assert.ok(!after.slice(0, nextBand).some((line) => line.endsWith('; Bridge')));
+  assert.ok(after.findIndex((line) => line.endsWith('; Floor')) < nextBand);
+});
+
+test('the wing leans out by the tangent of 30, 45 and 60 degrees, a third of a band each', () => {
+  const { reach, wallLayers } = T.plan(D);
+  assert.equal(wallLayers, 27);
+  const step = (i) => reach[i + 1] - reach[i];
+  const tan = (degrees) => 0.2 * Math.tan((degrees * Math.PI) / 180);
+  for (const [i, degrees] of [[0, 30], [8, 30], [9, 45], [17, 45], [18, 60], [25, 60]]) {
+    assert.ok(Math.abs(step(i) - tan(degrees)) < 1e-9, `layer ${i}`);
+  }
+});
+
+test('a tool index reaches the RepRapFirmware temperature command', () => {
+  assert.match(temperatureCommands(T.generate({ ...D, firmware: 'rrf3', tool_index: 1 }))[0], /^M104 S220 T1 /);
 });
 
 test('a named Klipper extruder and a Marlin tool index reach the temperature command', () => {
@@ -115,11 +131,15 @@ test('a wall line extrudes its cross-section in filament', () => {
 });
 
 test('nothing is extruded while retracted, with every retraction style', () => {
-  for (const extra of [{}, { fw_retract: true }, { zhop_enable: true }, { retract_dist: 0 }]) {
+  for (const extra of [{}, { fw_retract: true }, { zhop_enable: true }]) {
     const all = moves(T.generate({ ...D, ...extra }));
-    assert.ok(all.some((m) => m.extruding));
+    assert.ok(all.some((m) => m.retracted));
     assert.deepEqual(all.filter((m) => m.extruding && m.retracted), []);
   }
+});
+
+test('a retraction distance of 0 writes no retraction moves', () => {
+  assert.doesNotMatch(T.generate({ ...D, retract_dist: 0 }), /^(G1 E|G10|G11)/m);
 });
 
 test('the travel across the gap is retracted on every wall layer', () => {
@@ -130,7 +150,7 @@ test('the travel across the gap is retracted on every wall layer', () => {
   assert.deepEqual(crossings.filter((m) => !m.retracted), []);
 });
 
-test('walls are slowed to the minimum layer time and no further than the floor speed', () => {
+test('walls are slowed to the minimum layer time, but never below 10 mm/s', () => {
   const feeds = (c) => new Set(moves(T.generate(c)).filter((m) => m.comment === 'Wall').map((m) => m.F));
   const slowed = Math.max(...feeds(D));
   assert.ok(slowed < D.speed_perimeter * 60, String(slowed));
